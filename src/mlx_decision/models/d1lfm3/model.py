@@ -41,6 +41,7 @@ from ...backbones.lfm3.language import SetLayout
 from ...backbones.lfm3.load import load_text_model, load_vision
 from ...backend import BackendOutput, Capabilities, TrainingPass
 from ...errors import DecisionError
+from ...tokenizer_file import read_tokenizer
 from ...types import Choice, Noul, Request, Score
 from ..qwen import open_images, precision
 from ..readout import Features, Readout, pick, read_out
@@ -527,7 +528,7 @@ def load(
     found = settings(path)
     pixels = _pixel_limit(found, max_image_pixels)
     images = has_vision_weights(path)
-    tokenizer = Tokenizer.from_file(str(path / "tokenizer.json"))
+    tokenizer = read_tokenizer(path / "tokenizer.json")
     model = load_text_model(path)
     backend = D1Lfm3Backend(
         path.resolve().name,

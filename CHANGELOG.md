@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A pplx or d3 folder whose `decision_config.json` has settings their
+  code does not apply (another prompt format, a layer loop, another
+  runtime's options) is refused with those settings named, instead of
+  being answered with pplx's or d3's prompt. Such releases are on the
+  Hub today (Fastino's GLiDE models, vLLM Semantic Router's d3-turbo).
+- Every family reads a release's `tokenizer.json` without the
+  truncation or padding it may have been saved with. A Laya fine-tune
+  that saves a 48-token truncation had every state and question cut to
+  48 tokens, without a warning.
+
 ## [1.3.0] - 2026-11-08
 
 ### Added

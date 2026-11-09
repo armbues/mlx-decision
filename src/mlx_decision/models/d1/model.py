@@ -42,6 +42,7 @@ from ...backbones.lfm2.load import load_text_model
 from ...backbones.qwen3_5.cache import ConcatenateKVCache
 from ...backend import BackendOutput, Capabilities
 from ...errors import DecisionError
+from ...tokenizer_file import read_tokenizer
 from ...types import Choice, Noul, Request
 from ..prefix import DEFAULT_PREFIX_CACHE_GB, PrefixCache, prefix_key
 from ..readout import Features, Readout, pick, read_out
@@ -351,7 +352,7 @@ def load(
             raise FileNotFoundError(f"{path}: {name} is missing")
     if not any(path.glob("model*.safetensors")):
         raise FileNotFoundError(f"{path}: no model*.safetensors weights")
-    tokenizer = Tokenizer.from_file(str(path / "tokenizer.json"))
+    tokenizer = read_tokenizer(path / "tokenizer.json")
     model = load_text_model(path)
     backend = D1Backend(
         path.resolve().name, model, tokenizer, max_input_tokens, prefix_cache_gb=prefix_cache_gb

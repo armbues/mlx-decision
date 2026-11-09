@@ -207,6 +207,62 @@ def test_a_prompt_no_family_knows_is_refused(folder, tmp_path):
         mlx_decision.load(edit_config(folder, tmp_path, prompt="other"))
 
 
+# A release with pplx's keys plus settings our code would not apply (GLiDE's
+# prompt and layer loop) must be refused, not answered with pplx's prompt.
+GLIDE_SETTINGS = {
+    "prompt_format": "quick-empty-think-medium-v1",
+    "model_name": "glide-9b",
+    "midloop": {"strategy": "euler", "blocks": [[12, 17], [18, 23]], "passes": 2},
+}
+
+
+def test_settings_no_family_applies_are_refused(folder, tmp_path):
+    from mlx_decision.convert import convert
+
+    copy = edit_config(folder, tmp_path, **GLIDE_SETTINGS)
+    message = "has settings no family here applies \\(midloop, model_name, prompt_format\\)"
+    with pytest.raises(UnknownFormat, match=message):
+        detect_family(copy)
+    with pytest.raises(UnknownFormat, match=message):
+        mlx_decision.load(copy)
+    with pytest.raises(UnknownFormat, match=message):
+        convert(copy, tmp_path / "converted")
+    assert not (tmp_path / "converted").exists()
+
+
+def test_a_d3_config_with_another_runtimes_settings_is_refused(tmp_path):
+    from tiny_models import write_d3
+
+    folder = write_d3(tmp_path / "d3")
+    config = json.loads((folder / "decision_config.json").read_text())
+    # d3-turbo's: the same prompt name, a different runtime.
+    config |= {"systemone": {}, "validated_length": 32768}
+    (folder / "decision_config.json").write_text(json.dumps(config))
+    with pytest.raises(UnknownFormat, match="\\(systemone, validated_length\\)"):
+        detect_family(folder)
+
+
+def test_a_joint_config_with_unknown_settings_is_refused(folder, tmp_path):
+    copy = edit_config(folder, tmp_path, format_version=2, prompt_format="x")
+    (copy / "joint_config.json").write_text(json.dumps(JOINT_CONFIG))
+    with pytest.raises(UnknownFormat, match="\\(prompt_format\\)"):
+        detect_family(copy)
+
+
+def test_every_setting_pplx_releases_write_is_accepted(folder, tmp_path):
+    # v1.1's provenance fields and v1.2's image maximum.
+    copy = edit_config(
+        folder,
+        tmp_path,
+        step=2446,
+        provenance={"run": "run"},
+        base_model="Qwen/Qwen3.8-27B",
+        revision="1d4bf0f2",
+        max_pixels=1638400,
+    )
+    assert detect_family(copy).name == "pplx"
+
+
 # pplx-decider v1.2's, as released (its decision config is format_version 2).
 JOINT_CONFIG = {
     "version": 3,

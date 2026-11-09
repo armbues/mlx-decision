@@ -261,13 +261,65 @@ JOINT_PROTOCOLS: dict[str, dict] = {
 }
 
 
+# The settings each letter-readout family's releases write in
+# ``decision_config.json``. Any other key is a setting its code does not
+# apply (another prompt, a layer loop), so the folder is refused rather
+# than answered without it.
+LETTER_KEYS: dict[str, frozenset[str]] = {
+    "pplx": frozenset(
+        {
+            "format_version",
+            "codes",
+            "token_ids",
+            "temperature",
+            "attention_mode",
+            "pooling",
+            "base_model",
+            "revision",
+            "step",
+            "provenance",
+            "max_pixels",
+        }
+    ),
+    "d3": frozenset(
+        {
+            "format_version",
+            "format_id",
+            "prompt",
+            "codes",
+            "token_ids",
+            "temperature",
+            "attention_mode",
+            "pooling",
+            "base_model",
+            "revision",
+            "max_length",
+            "readout_dtype",
+        }
+    ),
+}
+
+
+def _check_letter_keys(path: Path, config: dict, family: str) -> str:
+    unknown = sorted(set(config) - LETTER_KEYS[family])
+    if unknown:
+        raise UnknownFormat(
+            f"{path}: decision_config.json has settings no family here applies "
+            f"({', '.join(unknown)})"
+        )
+    return family
+
+
 def _letter_family(path: Path) -> str | None:
     """The letter-readout family of a folder, None if it is not one; refuses a
-    prompt or request format no family knows, so no model loads with another
-    family's prompt."""
+    prompt, request format or setting no family knows, so no model loads with
+    another family's prompt or without part of its pass."""
     file = path / "decision_config.json"
     if not file.exists():
         return None
+    decision = json.loads(file.read_text())
+    if not isinstance(decision, dict):
+        raise UnknownFormat(f"{path}: decision_config.json is not a JSON object")
     joint = path / "joint_config.json"
     if joint.exists():
         config = json.loads(joint.read_text())
@@ -286,13 +338,13 @@ def _letter_family(path: Path) -> str | None:
                 f"{path}: joint_config.json declares {template!r} with other settings "
                 f"({', '.join(different)}) than the version known here"
             )
-        return JOINT_TEMPLATES[template]
-    prompt = json.loads(file.read_text()).get("prompt")
+        return _check_letter_keys(path, decision, JOINT_TEMPLATES[template])
+    prompt = decision.get("prompt")
     if prompt not in LETTER_PROMPTS:
         raise UnknownFormat(
             f"{path}: decision_config.json names the prompt {prompt!r}, which no family here knows"
         )
-    return LETTER_PROMPTS[prompt]
+    return _check_letter_keys(path, decision, LETTER_PROMPTS[prompt])
 
 
 register_family(

@@ -18,6 +18,7 @@ from tokenizers import Tokenizer
 from ...backbones.modernbert import Model as Encoder
 from ...backbones.modernbert import ModelArgs as EncoderArgs
 from ...backend import BackendOutput, Capabilities
+from ...tokenizer_file import read_tokenizer
 from ...types import Request
 from .encode import encode_request
 from .head import QUESTION_TYPES, MarkerHead
@@ -233,7 +234,7 @@ def _load_parts(
     if fit_weights is not None:
         load_fitted_weights(Parts(encoder, head), fit_weights)
     mx.eval(encoder.parameters(), head.parameters())
-    tokenizer = Tokenizer.from_file(str(path / tokenizer_dir / "tokenizer.json"))
+    tokenizer = read_tokenizer(path / tokenizer_dir / "tokenizer.json")
     special = _special_tokens(tokenizer, path / tokenizer_dir)
     precision = str(tree_flatten(encoder.parameters())[0][1].dtype).rsplit(".", 1)[-1]
     return encoder, head, tokenizer, special, args, precision

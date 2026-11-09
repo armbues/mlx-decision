@@ -10,7 +10,7 @@ import mlx_decision
 from mlx_decision.convert import convert
 from mlx_decision.errors import DecisionError
 from mlx_decision.models.d3.prompt import render
-from mlx_decision.registry import MARKER_FILE, detect_family
+from mlx_decision.registry import MARKER_FILE, UnknownFormat, detect_family
 from mlx_decision.types import parse_request
 from tiny_models import PPLX_CODES, write_d3
 
@@ -204,6 +204,11 @@ def test_a_d3_folder_no_longer_loads_as_pplx(folder, tmp_path):
     copy = tmp_path / "copy"
     shutil.copytree(folder, copy)
     config = json.loads((copy / "decision_config.json").read_text())
-    del config["prompt"]
+    del config["prompt"]  # what tells them apart
     (copy / "decision_config.json").write_text(json.dumps(config))
-    assert detect_family(copy).name == "pplx"  # what tells them apart
+    # d3's own settings left without its prompt: refused, not read as pplx.
+    with pytest.raises(UnknownFormat, match="\\(format_id\\)"):
+        detect_family(copy)
+    del config["format_id"]
+    (copy / "decision_config.json").write_text(json.dumps(config))
+    assert detect_family(copy).name == "pplx"

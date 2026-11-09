@@ -14,6 +14,8 @@ from pathlib import Path
 
 from tokenizers import Regex, Tokenizer, pre_tokenizers
 
+from ...tokenizer_file import read_tokenizer
+
 # Keeps combining marks (\p{M}) with their letters. Some releases' tokenizer.json
 # files still have the older pattern without them; transformers replaces it with this
 # one, so Hindi, Bengali, Thai or vowelled Arabic split into other tokens.
@@ -31,7 +33,7 @@ def load_tokenizer(path: str | Path, pattern: str = PRETOKENIZE_REGEX) -> Tokeni
     kept as it is. ``pattern``: Qwen3_5Tokenizer's split by default,
     ``QWEN2_PRETOKENIZE_REGEX`` for Qwen2Tokenizer's.
     """
-    tokenizer = Tokenizer.from_file(str(Path(path) / "tokenizer.json"))
+    tokenizer = read_tokenizer(Path(path) / "tokenizer.json")
     stored = json.loads(tokenizer.to_str()).get("pre_tokenizer") or {}
     kinds = [step.get("type") for step in stored.get("pretokenizers", [])]
     if stored.get("type") != "Sequence" or kinds != ["Split", "ByteLevel"]:
