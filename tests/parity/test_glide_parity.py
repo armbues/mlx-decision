@@ -15,6 +15,7 @@ moves the tiny models' probabilities by up to about 1e-3.
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import mlx.core as mx
@@ -231,3 +232,102 @@ def test_tiny_model_end_to_end(tiny_with_tokenizer, case_id):
             assert list(answer.probabilities) == expected["keys"]
             assert list(answer.probabilities.values()) == pytest.approx(reference, abs=TOLERANCE)
     assert result.usage.input_tokens == tokens
+
+
+# Real weights: ``reference-<size>-bf16.json`` (the script with ``--model``),
+# the release's code in bfloat16 on MPS, readout in bfloat16 as it serves.
+SIZES = {"0.8b": "GLiDE-0.8B", "2b": "GLiDE-2B", "9b": "GLiDE-9B"}
+# Largest difference of any probability and the mean over the set, against the
+# release; set from the measured numbers (see the slow test). The 2B and 9B
+# keep the other families' 0.04 until they are measured.
+BF16_TOLERANCE = {"0.8b": 0.09, "2b": 0.04, "9b": 0.04}
+BF16_MEAN_TOLERANCE = 0.0025
+# A top answer may change only where the release's own margin is below this,
+# or on a question bf16 is known to move that far (below).
+BF16_MARGIN = 0.04
+# The 0.8B on "written in English?" after 6,070 tokens: the logit gap is -0.21
+# (release) and -0.16 (ours) in float32 on the CPU, but bf16 rounding moves
+# it to -0.31 / -0.375 (release, MPS / CPU) and +0.01 / -0.03 (ours, GPU /
+# CPU), so the top answer flips (2026-11-11).
+BF16_SENSITIVE = {"0.8b": {"thread_6k_twenty_questions.n5"}}
+
+
+def bf16_reference(size: str) -> dict:
+    file = HERE / "glide" / f"reference-{size}-bf16.json"
+    if not file.exists():
+        pytest.skip(f"no {file.name} (scripts/make_glide_reference.py --model)")
+    return json.loads(file.read_text())
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_the_bf16_reference_is_for_the_same_prompts(size):
+    bf16 = bf16_reference(size)
+    assert bf16["meta"]["revision"] == FIXTURE["meta"]["releases"][size]["revision"]
+    assert bf16["meta"]["dtype"] == "torch.bfloat16"
+    for case_id, expected in bf16["results"].items():
+        tiny = REFERENCE[case_id]
+        assert ("refused" in expected) == ("release" in tiny), case_id
+        if "refused" in expected:
+            continue
+        for question_id, entry in expected.items():
+            assert entry.get("ids_sha256") == tiny[question_id].get("ids_sha256"), case_id
+
+
+def compare_with_bf16(model, size: str) -> dict:
+    """Every answered question of the bf16 reference against ``model``: the
+    largest and mean difference and the top answers that changed."""
+    reference = bf16_reference(size)["results"]
+    differences, worst, flips = [], (0.0, None), []
+    for case_id, expected in reference.items():
+        if "refused" in expected or case_id == NULL_INSTRUCTIONS:  # another prompt here
+            continue
+        expected = {q: e for q, e in expected.items() if "probabilities" in e}
+        if not expected:
+            continue
+        body = request(case_id)
+        body.questions = {q: body.questions[q] for q in expected}
+        result = model.decide_request(body)
+        assert result.usage.input_tokens == sum(e["tokens"] for e in expected.values()), case_id
+        for question_id, entry in expected.items():
+            answer = result.answers[question_id]
+            if answer.type == "noul":
+                got = [answer.noul, 1 - answer.noul]  # the release's order: true, false
+            else:
+                got = list(answer.probabilities.values())
+            want = entry["probabilities"]
+            pairs = list(zip(got, want, strict=True))
+            differences += [abs(a - b) for a, b in pairs]
+            worst = max(worst, (max(abs(a - b) for a, b in pairs), f"{case_id}.{question_id}"))
+            first, second = (sorted(want, reverse=True) + [0.0])[:2]  # one option: no second
+            if got.index(max(got)) != want.index(first):
+                flips.append((f"{case_id}.{question_id}", round(first - second, 4)))
+    return {
+        "worst": worst,
+        "mean": sum(differences) / len(differences),
+        "questions": len(differences),
+        "flips": flips,
+    }
+
+
+@pytest.mark.slow
+@pytest.mark.weights
+@pytest.mark.parametrize("size", list(SIZES))
+def test_bf16_answers_as_the_release(size):
+    """The release folder in MLX_DECISION_MODELS (bf16) against the release's
+    own code on the text set.
+
+    0.8B, measured 2026-11-11 (57 s): max 0.081 (``BF16_SENSITIVE``'s
+    question, its top answer flipped), every other question within 0.026;
+    mean 0.0018 over 1,370 probabilities.
+    """
+    root = os.environ.get("MLX_DECISION_MODELS")
+    path = Path(root) / SIZES[size] if root else None
+    if path is None or not path.is_dir():
+        pytest.skip(f"no {SIZES[size]} in MLX_DECISION_MODELS")
+    bf16_reference(size)
+    found = compare_with_bf16(mlx_decision.load(path), size)
+    worst, at = found["worst"]
+    assert worst <= BF16_TOLERANCE[size], f"max |dp| {worst:.4f} at {at}"
+    assert found["mean"] <= BF16_MEAN_TOLERANCE, f"mean |dp| {found['mean']:.5f}"
+    sensitive = BF16_SENSITIVE.get(size, set())
+    assert not [n for n, margin in found["flips"] if margin > BF16_MARGIN and n not in sensitive]

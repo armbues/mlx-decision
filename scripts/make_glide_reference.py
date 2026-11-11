@@ -1,6 +1,7 @@
 """Run GLiDE's own code on the parity set and store prompts, token ids and tiny-model answers.
 
 usage: python scripts/make_glide_reference.py [--only ID,ID]
+       python scripts/make_glide_reference.py --model FOLDER [--max-tokens N] [--only ID,ID]
 
 The parity set is tests/parity/requests.json (its text requests),
 tests/parity/marker/requests.json and tests/parity/glide/requests.json
@@ -42,6 +43,18 @@ model's raw logits over the options and its probabilities; for the 9B
 shape also the final hidden state of the last token (the readout's input).
 Refused questions keep their ids up to 1,024 tokens.
 Existing entries are kept, so a run can be continued with --only.
+
+With --model (a GLiDE 0.8B, 2B or 9B folder at the pinned revision, such
+as `download` writes: the weights, without the release's code) the real
+model runs as the release serves it: its own `Glide` from that size's
+snapshot, the snapshot's small files and the folder's weights (checked to
+be the same release), bfloat16 on MPS (--device), the readout in bfloat16
+too, `Qwen2Tokenizer` as above. Every question of the text set is answered
+alone, or those up to --max-tokens; refused ones are recorded. Writes
+tests/parity/glide/reference-<size>-bf16.json with, per question, the token
+count and digest (the same as reference.json's), the logits and the
+probabilities, and the run's time and peak MPS memory in the meta; it is
+written after each request, so a stopped run continues with --only.
 """
 
 import argparse
@@ -141,16 +154,17 @@ def import_glide(snapshot: Path, name: str):
 
 
 class Reference:
-    """The release's `Glide` on a tiny model, float32 on the CPU."""
+    """The release's `Glide` on a model folder: a tiny one in float32 on the
+    CPU, or the real weights (``device``, ``dtype``)."""
 
-    def __init__(self, snapshot: Path, tiny: Path, name: str):
+    def __init__(self, snapshot: Path, tiny: Path, name: str, device="cpu", dtype=None):
         import torch
         from transformers import Qwen2Tokenizer
 
         self.package = import_glide(snapshot, name)
         self.model_module = sys.modules[f"{name}.model"]
         glide = self.package.Glide.from_pretrained(
-            str(tiny), device="cpu", dtype=torch.float32, vision=False
+            str(tiny), device=device, dtype=dtype or torch.float32, vision=False
         )
         # The tokenizer of the release's pinned transformers (5.17.0) for every size.
         glide.tokenizer = Qwen2Tokenizer.from_pretrained(str(tiny))
@@ -214,11 +228,123 @@ def question_record(references: dict, state, qid: str, question: dict, tiny: boo
     return record
 
 
+# The release's files a real run takes from the folder; the rest come from the snapshot.
+WEIGHT_FILES = ("model*.safetensors", "model.safetensors.index.json", "readout.safetensors")
+# Files that must be the same in the folder and the snapshot.
+SAME_FILES = ("config.json", "decision_config.json", "tokenizer.json", "tokenizer_config.json")
+MEMORY_FRACTION = 0.7  # of the GPU's working set, on MPS
+
+
+def release_folder(model: Path, snapshot: Path, into: Path) -> Path:
+    """The snapshot's small files with links to ``model``'s weights."""
+    import shutil
+
+    for name in SAME_FILES:
+        if (model / name).read_bytes() != (snapshot / name).read_bytes():
+            raise SystemExit(f"{model}: {name} is not the pinned release's")
+    into.mkdir()
+    for file in snapshot.iterdir():
+        if file.is_file() and not file.name.startswith("model"):
+            shutil.copy(file, into / file.name)
+    for pattern in WEIGHT_FILES:
+        for file in model.glob(pattern):
+            (into / file.name).symlink_to(file.resolve())
+    return into
+
+
+def real_main(args) -> None:
+    """The release's code on the real weights (``--model``)."""
+    import torch
+    import transformers
+
+    from mlx_decision.errors import DecisionError
+    from mlx_decision.types import parse_request
+
+    torch.set_grad_enabled(False)
+    if args.device == "mps":
+        torch.mps.set_per_process_memory_fraction(MEMORY_FRACTION)
+    model = args.model.resolve()
+    name = json.loads((model / "decision_config.json").read_text()).get("model_name", "")
+    size = args.size or name.removeprefix("glide-")
+    if size not in ("0.8b", "2b", "9b"):
+        raise SystemExit(f"{model}: not a GLiDE decoder ({name!r}); name it with --size")
+    repo_id, revision = RELEASES[size]
+    snapshot = fetch(repo_id, revision)
+    out = args.out or PARITY / "glide" / f"reference-{size}-bf16.json"
+    existing = json.loads(out.read_text()) if out.exists() else {}
+    results = existing.get("results", {})
+    seconds, peak = existing.get("meta", {}).get("seconds", 0.0), 0
+    cases = [c for c in parity_set() if not args.only or c["id"] in set(args.only.split(","))]
+
+    with tempfile.TemporaryDirectory() as folder:
+        start = time.perf_counter()
+        release = release_folder(model, snapshot, Path(folder) / "release")
+        reference = Reference(
+            snapshot, release, f"glide_{size.replace('.', '_')}", args.device, torch.bfloat16
+        )
+        glide = reference.glide
+        print(f"loaded {repo_id} in {time.perf_counter() - start:.0f} s", flush=True)
+        for case in cases:
+            start = time.perf_counter()
+            try:
+                request = parse_request({"state": case["state"], "questions": case["questions"]})
+            except DecisionError as error:
+                results[case["id"]] = {"refused": str(error)}
+                continue
+            entries = {}
+            for qid in request.questions:
+                prepared = reference.prompt(case["state"], qid, case["questions"][qid])
+                if isinstance(prepared, dict):
+                    entries[qid] = prepared
+                    continue
+                record, ids = prepared
+                entry = {"tokens": record["tokens"], "ids_sha256": record["ids_sha256"]}
+                if "refused" in record:
+                    entry["refused"] = record["refused"]
+                elif args.max_tokens is None or len(ids) <= args.max_tokens:
+                    entry |= reference.answer(ids, len(record["keys"]), hidden=False)
+                entries[qid] = entry
+            results[case["id"]] = entries
+            took = time.perf_counter() - start
+            seconds += took
+            if args.device == "mps":
+                peak = max(peak, torch.mps.driver_allocated_memory())
+            print(f"{case['id']}: {took:.1f} s, {peak / 1e9:.1f} GB", flush=True)
+            meta = {
+                "repo_id": repo_id,
+                "revision": revision,
+                "model": "release",
+                "device": args.device,
+                "dtype": str(next(glide.network.parameters()).dtype),
+                "readout_dtype": str(glide.network.readout.weight.dtype),
+                "tokenizer": type(glide.tokenizer).__name__,
+                "temperature": glide.temperature,
+                "max_len": glide.max_len,
+                "max_tokens": args.max_tokens,
+                "seconds": round(seconds),
+                "peak_mps_gb": round(
+                    max(peak / 1e9, existing.get("meta", {}).get("peak_mps_gb", 0)), 1
+                ),
+                "torch": torch.__version__,
+                "transformers": transformers.__version__,
+            }
+            out.write_text(dump({"meta": meta, "results": results}) + "\n")
+    print(f"wrote {len(results)} results to {out}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--only", help="comma-separated request ids")
-    parser.add_argument("--out", type=Path, default=PARITY / "glide" / "reference.json")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--model", type=Path, help="run the real model in this folder")
+    parser.add_argument("--size", choices=["0.8b", "2b", "9b"], help="--model's size")
+    parser.add_argument("--device", default="mps", help="device for --model (default: mps)")
+    parser.add_argument("--max-tokens", type=int, help="--model: answer questions up to this")
     args = parser.parse_args()
+    if args.model:
+        real_main(args)
+        return
+    args.out = args.out or PARITY / "glide" / "reference.json"
     import torch
     import transformers
 
