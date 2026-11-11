@@ -369,6 +369,136 @@ def write_d3(folder: Path, seed: int = 0, files_from: Path | None = None) -> Pat
     return folder
 
 
+# GLiDE's two release shapes. The 0.8B (and 2B) ship a vision model's
+# config without vision weights and tie their embeddings; the 9B ships a
+# flat text config, two shards, twice as many DeltaNet value heads as key
+# heads and a midloop. The tiny midloop's blocks each hold a full-attention
+# layer (3 and 7) and leave layers after them, as the release's do.
+GLIDE_SHAPES = {
+    "0.8b": {"layers": 8, "value_heads": 2, "tied": True, "shards": 1, "midloop": None},
+    "9b": {
+        "layers": 12,
+        "value_heads": 4,
+        "tied": False,
+        "shards": 2,
+        "midloop": {"blocks": [[2, 4], [6, 8]], "passes": 2},
+    },
+}
+# The release's small files that describe its prompt and answers.
+GLIDE_FILES = (
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "chat_template.jinja",
+    "decision_config.json",
+)
+# The 9B release's midloop keys besides blocks and passes.
+GLIDE_MIDLOOP = {"conv": "A", "strategy": "euler", "gamma": 1.0, "n_gate": 0, "n_lora": 0}
+
+
+def glide_config(shape: str = "0.8b") -> dict:
+    """The ``config.json`` of a tiny GLiDE model in the release ``shape``."""
+    spec = GLIDE_SHAPES[shape]
+    text = {
+        **PPLX_CONFIG["text_config"],
+        "num_hidden_layers": spec["layers"],
+        "layer_types": (["linear_attention"] * 3 + ["full_attention"]) * (spec["layers"] // 4),
+        "linear_num_value_heads": spec["value_heads"],
+        "tie_word_embeddings": spec["tied"],
+    }
+    if shape == "9b":
+        return {"architectures": ["Qwen3_5ForCausalLM"], **text}
+    return {
+        **PPLX_CONFIG,
+        "architectures": ["Qwen3_5ForConditionalGeneration"],
+        "tie_word_embeddings": spec["tied"],
+        "text_config": text,
+    }
+
+
+def write_glide(
+    folder: Path, shape: str = "0.8b", seed: int = 0, files_from: Path | None = None
+) -> Path:
+    """A GLiDE release folder in ``shape`` (``"0.8b"`` or ``"9b"``, ``GLIDE_SHAPES``):
+    tiny backbone and readout, float32.
+
+    Names and layouts are the release's (``model.language_model.*``,
+    PyTorch's convolution kernels, no ``lm_head``, no vision weights). The
+    vocabulary has the release's size; ``files_from`` (a release folder)
+    supplies the tokenizer, chat template and decision config, whose
+    midloop, if any, gets the tiny model's blocks. Without it the folder
+    gets pplx's word-level tokenizer and a decision config in the
+    release's format.
+    """
+    import shutil
+
+    from mlx.utils import tree_flatten
+
+    spec = GLIDE_SHAPES[shape]
+    config = glide_config(shape)
+    text = config if shape == "9b" else config["text_config"]
+    # Lazily built: only the names and shapes are used, nothing is allocated.
+    model = Model(ModelArgs.from_dict({"model_type": "qwen3_5", "text_config": text}))
+    shapes = {}
+    for name, value in tree_flatten(model.parameters()):
+        if name.startswith("language_model.lm_head"):
+            continue
+        dims = tuple(value.shape)
+        if "conv1d.weight" in name:
+            dims = (dims[0], dims[2], dims[1])
+        shapes[name.replace("language_model.model.", "model.language_model.", 1)] = dims
+
+    names = sorted(shapes)
+    count = spec["shards"]
+    if count == 1:
+        shards = {"model-00001-of-00001.safetensors": names}
+    else:
+        first = {n for n in names if n.startswith("model.language_model.embed_tokens.")}
+        shards = {
+            "model-00001-of-00002.safetensors": sorted(first),
+            "model-00002-of-00002.safetensors": sorted(set(names) - first),
+        }
+    folder.mkdir(parents=True, exist_ok=True)
+    weight_map = {}
+    total = 0
+    for file, part in shards.items():
+        tensors = {name: mx.array(_random(name, shapes[name], seed)) for name in part}
+        mx.save_safetensors(str(folder / file), tensors, metadata={"format": "pt"})
+        weight_map.update(dict.fromkeys(part, file))
+        total += sum(t.nbytes for t in tensors.values())
+    index = {"metadata": {"total_size": total}, "weight_map": dict(sorted(weight_map.items()))}
+    (folder / "model.safetensors.index.json").write_text(json.dumps(index, indent=2) + "\n")
+    (folder / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+    readout = _random("readout", (255, text["hidden_size"]), seed) * 3
+    mx.save_safetensors(
+        str(folder / "readout.safetensors"), {"weight": mx.array(readout)}, {"format": "pt"}
+    )
+
+    if files_from:
+        for name in GLIDE_FILES:
+            shutil.copy(Path(files_from) / name, folder / name)
+    else:
+        write_pplx_tokenizer(folder)
+    decision = json.loads((folder / "decision_config.json").read_text())
+    decision.pop("midloop", None)
+    if not files_from:
+        decision |= {
+            "temperature": 1.0,
+            "prompt_format": "quick-empty-think-medium-v1",
+            "model_name": f"glide-{shape}",
+        }
+    if spec["midloop"]:
+        blocks = spec["midloop"]["blocks"]
+        decision["midloop"] = {
+            **GLIDE_MIDLOOP,
+            "a": blocks[0][0],
+            "b": blocks[-1][1],
+            **spec["midloop"],
+        }
+    (folder / "decision_config.json").write_text(json.dumps(decision, indent=2) + "\n")
+    (folder / "LICENSE").write_text("test licence\n")
+    return folder
+
+
 H2O_TEXT = {**PPLX_TEXT, "tie_word_embeddings": True}
 H2O_CONFIG = {
     "architectures": ["Qwen3_5ForConditionalGeneration"],
