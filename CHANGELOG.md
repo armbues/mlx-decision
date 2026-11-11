@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
   truncation or padding it may have been saved with. A Laya fine-tune
   that saves a 48-token truncation had every state and question cut to
   48 tokens, without a warning.
+- `training fit` with `finetune` on Laya or Julia no longer stops with
+  "the vector kernels do not produce a logsumexp" when a batch holds a
+  single row (a long row, or the last of an epoch).
 
 ## [1.3.0] - 2026-11-08
 

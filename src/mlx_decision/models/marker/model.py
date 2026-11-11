@@ -130,15 +130,17 @@ class MarkerBackend:
         mx.eval(scores)
         return [row[: len(s.markers)] for row, s in zip(scores.tolist(), sequences, strict=True)]
 
-    def forward(self, sequences: list[Sequence]) -> mx.array:
+    def forward(self, sequences: list[Sequence], masked: bool = False) -> mx.array:
         """Option scores (B, K) of sequences in one padded batch; K is the most options
-        of a sequence, and rows with fewer repeat their first option's score."""
+        of a sequence, and rows with fewer repeat their first option's score. A single
+        sequence goes without a mask unless ``masked`` (training: under grad, MLX's
+        attention for a few queries without a mask array has no backward)."""
         width = max(len(s.input_ids) for s in sequences)
         count = max(len(s.markers) for s in sequences)
         ids = [s.input_ids + [self.special.pad] * (width - len(s.input_ids)) for s in sequences]
         mask = [[1] * len(s.input_ids) + [0] * (width - len(s.input_ids)) for s in sequences]
         markers = [s.markers + [s.markers[0]] * (count - len(s.markers)) for s in sequences]
-        attention = mx.array(mask) if len(sequences) > 1 else None
+        attention = mx.array(mask) if masked or len(sequences) > 1 else None
         hidden = self.encoder(mx.array(ids), attention)
         return self.head(
             hidden, attention, mx.array([s.question_type for s in sequences]), mx.array(markers)
@@ -165,7 +167,7 @@ class MarkerBackend:
     def scores(self, items: list[TrainingItem]) -> tuple[mx.array, mx.array]:
         """Differentiable logits (B, K) as served (divided by the temperatures), and
         which of them are real options (B, K)."""
-        logits = self.forward([item.sequence for item in items])
+        logits = self.forward([item.sequence for item in items], masked=True)
         count = logits.shape[1]
         valid = mx.array([[k < len(item.option_ids) for k in range(count)] for item in items])
         temperatures = mx.array([item.temperature for item in items], dtype=mx.float32)

@@ -80,6 +80,16 @@ def test_training_lowers_the_loss_and_keeps_the_serving_dtype(base, monkeypatch)
     assert any(not mx.array_equal(after[k], before[k]) for k in before)
 
 
+def test_a_one_row_batch_trains(base):
+    # A single sequence is served without a mask; under grad the head's few
+    # marker queries without a mask array took a kernel with no backward.
+    model = mlx_decision.load(base)
+    data = items(model, labelled(1))
+    rows = []
+    train(model.backend, data, data, epochs=1, on_epoch=rows.append)
+    assert len(rows) == 1
+
+
 def test_head_only_leaves_the_encoder_alone(base):
     model = mlx_decision.load(base)
     before = parameters(model.backend.trainable())
