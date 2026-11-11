@@ -238,9 +238,9 @@ def test_tiny_model_end_to_end(tiny_with_tokenizer, case_id):
 # the release's code in bfloat16 on MPS, readout in bfloat16 as it serves.
 SIZES = {"0.8b": "GLiDE-0.8B", "2b": "GLiDE-2B", "9b": "GLiDE-9B"}
 # Largest difference of any probability and the mean over the set, against the
-# release; set from the measured numbers (see the slow test). The 2B and 9B
-# keep the other families' 0.04 until they are measured.
-BF16_TOLERANCE = {"0.8b": 0.09, "2b": 0.04, "9b": 0.04}
+# release; set from the measured numbers (see the slow test). The 9B keeps
+# the other families' 0.04 until it is measured.
+BF16_TOLERANCE = {"0.8b": 0.09, "2b": 0.05, "9b": 0.04}
 BF16_MEAN_TOLERANCE = 0.0025
 # A top answer may change only where the release's own margin is below this,
 # or on a question bf16 is known to move that far (below).
@@ -318,7 +318,8 @@ def test_bf16_answers_as_the_release(size):
 
     0.8B, measured 2026-11-11 (57 s): max 0.081 (``BF16_SENSITIVE``'s
     question, its top answer flipped), every other question within 0.026;
-    mean 0.0018 over 1,370 probabilities.
+    mean 0.0018 over 1,370 probabilities. 2B, 2026-11-11 (84 s): max 0.039
+    (lang_hi.team), mean 0.0012, no top answer changed.
     """
     root = os.environ.get("MLX_DECISION_MODELS")
     path = Path(root) / SIZES[size] if root else None
