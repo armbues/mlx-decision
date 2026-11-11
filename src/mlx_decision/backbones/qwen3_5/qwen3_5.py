@@ -18,7 +18,9 @@
 # the config's ``layer_types``, when given, sets which layers are full
 # attention (pruned models break the every-fourth-layer pattern); in
 # training mode the Gated DeltaNet layers run MLX's differentiable chunked
-# rule (``gated_delta_training``) instead of the per-token ops.
+# rule (``gated_delta_training``) instead of the per-token ops; a midloop
+# (blocks of layers run again in the same pass, each run a damped Euler
+# step).
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union
@@ -250,6 +252,10 @@ class Qwen3_5TextModel(nn.Module):
         ]
         self.norm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
         self.fa_idx = args.layer_types.index("full_attention")
+        # Blocks of layers that run ``passes`` times (an object with
+        # ``blocks``, first and last layer of each, in order and apart, and
+        # ``passes``); None: every layer once.
+        self.midloop = None
 
     def __call__(
         self,
@@ -274,7 +280,19 @@ class Qwen3_5TextModel(nn.Module):
         tokens; the rest of a row is padding, which no token attends to (the
         Gated DeltaNet layers are causal, so padding after a row's last token
         leaves its state alone).
+
+        With a midloop, each block's input ``x0`` is updated ``passes`` times,
+        ``x = x + (G(x) - x) / passes`` in float32 and cast back, ``G`` being the
+        block's layers (its first ``G(x0)`` is the plain pass); the result goes
+        on to the next layer. No cache then: the pass is one block.
         """
+        midloop = self.midloop
+        looping = midloop is not None and midloop.passes > 1
+        if looping and cache is not None:
+            raise ValueError("a model with a midloop runs without a cache")
+        blocks = midloop.blocks if looping else ()
+        starts = {first for first, _ in blocks}
+        ends = {last: first for first, last in blocks}
         if input_embeddings is not None:
             hidden_states = input_embeddings
         else:
@@ -291,16 +309,38 @@ class Qwen3_5TextModel(nn.Module):
             offset = 0 if first is None else first.offset
             keys = mx.arange(offset + hidden_states.shape[1])
             mask = (keys[None] < offset + lengths[:, None])[:, None, None, :]
-        for layer, c in zip(self.layers, cache):
+        block_input = None
+        for index, (layer, c) in enumerate(zip(self.layers, cache)):
+            if index in starts:
+                block_input = hidden_states
             hidden_states = layer(
                 hidden_states, mask=mask, position_ids=position_ids, cache=c
             )
+            if index in ends:
+                hidden_states = self._loop(
+                    block_input, hidden_states, ends[index], index, mask, position_ids
+                )
             if c is not None:
                 # Layer by layer: an unevaluated cache entry (the conv tail is
                 # a slice) would keep each layer's whole input alive until the
                 # end of the pass, about 16 GB at 16k tokens for Clef 27B.
                 mx.eval(hidden_states, c.state)
         return self.norm(hidden_states)
+
+    def _loop(self, x, first_output, first, last, mask, position_ids) -> mx.array:
+        """The midloop's damped Euler steps over the layers ``first`` to ``last``,
+        from the block's input ``x`` and its plain output ``first_output``."""
+        passes = self.midloop.passes
+        step = 1.0 / passes
+        output = first_output
+        for run in range(passes):
+            if run:
+                output = x
+                for layer in self.layers[first : last + 1]:
+                    output = layer(output, mask=mask, position_ids=position_ids)
+            start = x.astype(mx.float32)
+            x = (start + step * (output.astype(mx.float32) - start)).astype(x.dtype)
+        return x
 
 
 class TextModel(nn.Module):

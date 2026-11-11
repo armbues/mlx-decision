@@ -19,7 +19,7 @@ from typing import Any
 import mlx.core as mx
 
 from ..backbones.qwen3_5.load import has_vision_weights, load_text_model
-from ..backbones.qwen3_5.tokenizer import load_tokenizer
+from ..backbones.qwen3_5.tokenizer import PRETOKENIZE_REGEX, load_tokenizer
 from ..backend import BackendOutput, Capabilities, TrainingPass
 from ..errors import DecisionError
 from ..types import Request
@@ -51,6 +51,9 @@ class Preset:
     per question's sequence, ``input_token_limit`` the most it may be
     raised to. Images are resized to ``min_image_pixels`` to
     ``max_image_pixels``. ``max_score_levels`` None: one per answer code.
+    ``images`` False: the family is text only, whatever weights its
+    folders hold. ``pretokenize`` is the tokenizer's split pattern
+    (``backbones.qwen3_5.tokenizer``; transformers' Qwen3.5 one by default).
     """
 
     render: Callable
@@ -58,9 +61,11 @@ class Preset:
     describe: Callable
     max_input_tokens: int
     input_token_limit: int
-    min_image_pixels: int
-    max_image_pixels: int
+    min_image_pixels: int = 0
+    max_image_pixels: int = 0
     max_score_levels: int | None = None
+    images: bool = True
+    pretokenize: str = PRETOKENIZE_REGEX
 
 
 @dataclass
@@ -100,7 +105,7 @@ class LetterBackend:
             preset,
             codes,
             max_input_tokens,
-            path is not None and has_vision_weights(path),
+            preset.images and path is not None and has_vision_weights(path),
             self.max_image_pixels,
         )
 
@@ -376,7 +381,7 @@ def capabilities(path: Path, preset: Preset, options: dict, formats=(1,)) -> Cap
         preset,
         codes,
         max_input_tokens,
-        has_vision_weights(path),
+        preset.images and has_vision_weights(path),
         _pixel_limit(preset, options.get("max_image_pixels")),
     )
     if options.get("vision") and not result.supports_images:
@@ -419,7 +424,7 @@ def load(
     if readout.shape[1] != backbone.language_model.args.hidden_size:
         raise ValueError(f"{path}: the readout does not match the backbone's width")
     mx.eval(readout)
-    tokenizer = load_tokenizer(path)
+    tokenizer = load_tokenizer(path, preset.pretokenize)
     backend = backend(
         path.resolve().name,
         backbone,

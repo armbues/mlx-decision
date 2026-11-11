@@ -35,11 +35,12 @@ is recorded next to the refusal.
 Writes tests/parity/glide/reference.json with, per question: the option
 keys in the release's order, the prompt text (a SHA-256 and the length
 when longer than 4,000 characters), the token count and a SHA-256 of the
-token ids, the ids themselves up to 1,024 tokens, the release's refusal if
-any (over 255 options, or the prompt over its 40,000-token limit), and for
-questions of at most 4,096 tokens (and the 255-option requests) each tiny
+token ids, the release's refusal if any (over 255 options, or the prompt
+over its 40,000-token limit), and for questions of at most 4,096 tokens
+(and the 255-option and 255-level ones) the ids themselves and each tiny
 model's raw logits over the options and its probabilities; for the 9B
 shape also the final hidden state of the last token (the readout's input).
+Refused questions keep their ids up to 1,024 tokens.
 Existing entries are kept, so a run can be continued with --only.
 """
 
@@ -202,9 +203,10 @@ def question_record(references: dict, state, qid: str, question: dict, tiny: boo
             other = reference.prompt(state, qid, question)
             if isinstance(other, dict) or other[1] != ids:
                 raise SystemExit(f"{qid}: the {shape} release prepares another prompt: {other}")
-    if len(ids) <= MAX_IDS or tiny:
+    answered = "refused" not in record and (tiny or len(ids) <= TINY_TOKENS)
+    if len(ids) <= MAX_IDS or answered:
         record["ids"] = ids
-    if "refused" not in record and (tiny or len(ids) <= TINY_TOKENS):
+    if answered:
         record["tiny"] = {
             shape: reference.answer(ids, len(record["keys"]), hidden=shape == "9b")
             for shape, reference in references.items()

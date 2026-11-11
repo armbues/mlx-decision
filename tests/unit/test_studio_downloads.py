@@ -53,7 +53,8 @@ def test_the_families_in_the_public_order_with_their_models(make_studio):
     offered = make_studio().get("/studio/api/downloads").json()
     titles = [family["title"] for family in offered["families"]]
     assert titles == [
-        "Clef", "pplx", "d3", "Base Labs", "H2O-Lightning", "d1 LFM3", "d1", "Laya", "Julia"
+        "Clef", "pplx", "d3", "GLiDE", "Base Labs", "H2O-Lightning", "d1 LFM3", "d1", "Laya",
+        "Julia",
     ]  # fmt: skip
     clef = offered["families"][0]
     assert clef["maker"] and clef["summary"]
@@ -205,9 +206,11 @@ def test_first_picks_one_small_one_medium_one_large_that_fit():
     assert seen["small"] == {
         "SupersonicLabs/Julia-1", "convaiinnovations/laya", "convaiinnovations/laya-multilingual",
         "convaiinnovations/laya-typed-decisions", "vllm-sr/d3-edge", "vllm-sr/d3-lite",
+        "fastino/GLiDE-0.8B",
     }  # fmt: skip
     assert seen["medium"] == {
-        "vllm-sr/d3-nano", "baselabs/joey-1", "LiquidAI/d1-2B", "LiquidAI/d1-3B"
+        "vllm-sr/d3-nano", "baselabs/joey-1", "LiquidAI/d1-2B", "LiquidAI/d1-3B",
+        "fastino/GLiDE-2B",
     }  # fmt: skip
     assert seen["large"] == {
         "vllm-sr/d3-mini", "h2oai/h2o-lightning-4b", "perplexity-ai/pplx-decider-flash-v1.2"

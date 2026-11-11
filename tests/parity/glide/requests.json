@@ -31,5 +31,10 @@
  {"id": "glide_key_with_colon", "state": "Server says: disk full.", "questions": {"cause": {"type": "choice", "instructions": "Cause", "criteria": {"disk: full": "No space left", "net: down": null, "a key: with: colons": "x: y"}}}},
  {"id": "glide_whitespace_state", "state": "  \n padded state \t\n", "questions": {"q": {"type": "noul", "instructions": "  Is it padded?  "}}},
  {"id": "glide_empty_instructions", "state": "Text.", "questions": {"a": {"type": "noul", "instructions": ""}, "b": {"type": "choice", "instructions": "   ", "criteria": {"x": null, "y": null}}, "c": {"type": "score", "instructions": {}, "criteria": ["lo", "hi"]}, "d": {"type": "noul", "instructions": []}}},
- {"id": "glide_instructions_null", "state": "Refund please.", "questions": {"noul": {"type": "noul", "instructions": null}, "choice": {"type": "choice", "instructions": null, "criteria": {"refund": null, "cancel": null}}}}
+ {"id": "glide_instructions_null", "state": "Refund please.", "questions": {"noul": {"type": "noul", "instructions": null}, "choice": {"type": "choice", "instructions": null, "criteria": {"refund": null, "cancel": null}}}},
+ {"id": "glide_noul_description_equals_key", "state": "Paid twice.", "questions": {"q": {"type": "noul", "instructions": "Duplicated?", "criteria": {"true": "true", "false": "false"}}}},
+ {"id": "glide_noul_scalar_criteria", "state": "Paid twice.", "questions": {"q": {"type": "noul", "instructions": "Duplicated?", "criteria": {"true": true, "false": 0}}, "r": {"type": "noul", "instructions": "Refund?", "criteria": {"true": {"größe": "ü"}, "false": 1.5}}}},
+ {"id": "glide_score_level_equals_key", "state": "Rate it.", "questions": {"q": {"type": "score", "instructions": "Level?", "criteria": ["0", "one", "2"]}}},
+ {"id": "glide_trailing_whitespace", "state": "State with a trailing space ", "questions": {"middle": {"type": "choice", "instructions": "Pick ", "criteria": {"a": "first  ", "b ": "second\n", "c": "third\n\n"}}, "last_noul": {"type": "noul", "instructions": "Yes?", "criteria": {"false": "no \n"}}, "last_score": {"type": "score", "instructions": "Level?", "criteria": ["low ", "high\t"]}}},
+ {"id": "glide_leading_whitespace", "state": "\n\n  starts with blank lines", "questions": {"q": {"type": "choice", "instructions": "\nPick", "criteria": {" a": " first", "b": "\tsecond"}}}}
 ]

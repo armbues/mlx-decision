@@ -207,10 +207,9 @@ def test_a_prompt_no_family_knows_is_refused(folder, tmp_path):
         mlx_decision.load(edit_config(folder, tmp_path, prompt="other"))
 
 
-# A release with pplx's keys plus settings our code would not apply (GLiDE's
-# prompt and layer loop) must be refused, not answered with pplx's prompt.
-GLIDE_SETTINGS = {
-    "prompt_format": "quick-empty-think-medium-v1",
+# A release with pplx's keys plus settings our code would not apply (a layer
+# loop, a name) must be refused, not answered without them.
+OTHER_SETTINGS = {
     "model_name": "glide-9b",
     "midloop": {"strategy": "euler", "blocks": [[12, 17], [18, 23]], "passes": 2},
 }
@@ -219,8 +218,8 @@ GLIDE_SETTINGS = {
 def test_settings_no_family_applies_are_refused(folder, tmp_path):
     from mlx_decision.convert import convert
 
-    copy = edit_config(folder, tmp_path, **GLIDE_SETTINGS)
-    message = "has settings no family here applies \\(midloop, model_name, prompt_format\\)"
+    copy = edit_config(folder, tmp_path, **OTHER_SETTINGS)
+    message = "has settings no family here applies \\(midloop, model_name\\)"
     with pytest.raises(UnknownFormat, match=message):
         detect_family(copy)
     with pytest.raises(UnknownFormat, match=message):

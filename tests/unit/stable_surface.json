@@ -1224,6 +1224,13 @@
     "position": 2
    }
   },
+  "glide": {
+   "max_input_tokens": {
+    "default": null,
+    "kind": "positional_or_keyword",
+    "position": 1
+   }
+  },
   "h2o": {
    "max_input_tokens": {
     "default": null,

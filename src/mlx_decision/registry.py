@@ -297,6 +297,20 @@ LETTER_KEYS: dict[str, frozenset[str]] = {
             "readout_dtype",
         }
     ),
+    # Its own prompt (``prompt_format``) and the 9B's midloop.
+    "glide": frozenset(
+        {
+            "format_version",
+            "attention_mode",
+            "pooling",
+            "prompt_format",
+            "codes",
+            "token_ids",
+            "temperature",
+            "model_name",
+            "midloop",
+        }
+    ),
 }
 
 
@@ -307,6 +321,26 @@ def _check_letter_keys(path: Path, config: dict, family: str) -> str:
             f"{path}: decision_config.json has settings no family here applies "
             f"({', '.join(unknown)})"
         )
+    return family
+
+
+def _prompt_format_family(path: Path, decision: dict) -> str:
+    """GLiDE's releases name their prompt by ``prompt_format``."""
+    from .models.glide import config
+
+    prompt_format = decision["prompt_format"]
+    if prompt_format != config.PROMPT_FORMAT:
+        raise UnknownFormat(
+            f"{path}: decision_config.json names the prompt format {prompt_format!r}, "
+            "which no family here knows"
+        )
+    if decision.get("backbone") == "encoder":
+        raise UnknownFormat(f"{path}: GLiDE's encoder models (GLiDE 0.4B) are not supported yet")
+    family = _check_letter_keys(path, decision, "glide")
+    try:
+        config.read_midloop(decision)
+    except ValueError as error:
+        raise UnknownFormat(f"{path}: {error}") from None
     return family
 
 
@@ -339,6 +373,8 @@ def _letter_family(path: Path) -> str | None:
                 f"({', '.join(different)}) than the version known here"
             )
         return _check_letter_keys(path, decision, JOINT_TEMPLATES[template])
+    if "prompt_format" in decision:
+        return _prompt_format_family(path, decision)
     prompt = decision.get("prompt")
     if prompt not in LETTER_PROMPTS:
         raise UnknownFormat(
@@ -445,6 +481,62 @@ register_family(
         "readout.safetensors",
         "LICENSE",
         "NOTICE",
+        "README.md",
+    ),
+    weight_files="mlx_decision.models.letter:weight_files",
+    quantizable=_qwen_text_matrix,
+)
+
+
+# GLiDE's weights and code are under the Fastino Community License.
+FASTINO_LICENCE = (
+    "GLiDE's weights are under the Fastino Community License: use in production for "
+    "commercial purposes by an organisation with more than $10 million in annual revenue "
+    'needs an agreement with Fastino, any commercial use shows "Built with Fastino GLiDE", '
+    "and fine-tuned or quantized copies carry the same terms (see the LICENSE file of the "
+    "model's repository)."
+)
+
+register_family(
+    "glide",
+    # The JSON files alone, so that ``download`` recognises the repository.
+    detect=lambda path: _letter_family(path) == "glide",
+    loader="mlx_decision.models.glide.model:load",
+    capabilities="mlx_decision.models.glide.model:capabilities",
+    listing=Listing("GLiDE", "Fastino", "pplx's readout with its own prompt, 0.8B to 9B; text"),
+    known_models=(
+        KnownModel(
+            "fastino/GLiDE-9B",
+            "GLiDE 9B: Fastino's 9B decision model (Qwen3.5, middle layers run twice), text",
+            "15.9 GB",
+            revision="ab54df5acba0eebf7df45560ffdaacd64e32df3b",
+        ),
+        KnownModel(
+            "fastino/GLiDE-2B",
+            "GLiDE 2B: 2B (Qwen3.5), text",
+            "3.8 GB",
+            revision="00f122c120cdeed82284106cb77d9bab5a50ad16",
+        ),
+        KnownModel(
+            "fastino/GLiDE-0.8B",
+            "GLiDE 0.8B: 0.8B (Qwen3.5), text",
+            "1.5 GB",
+            revision="9eacdeec79fa48ec52a8d6f54b331376b4bbfaf0",
+        ),
+    ),
+    licence=FASTINO_LICENCE,
+    # Not the release's own code, its requirements, chat template or card images.
+    files=(
+        "config.json",
+        "decision_config.json",
+        "model.safetensors.index.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "model*.safetensors",
+        "readout.safetensors",
+        "LICENSE",
+        "NOTICE",
+        "licenses/*",
         "README.md",
     ),
     weight_files="mlx_decision.models.letter:weight_files",
