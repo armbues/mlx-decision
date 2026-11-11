@@ -24,6 +24,10 @@ REPOS = {
     "LiquidAI/d1-3B": {
         "config.json": '{"model_type": "lfm2_vl", "auto_map": {"AutoModel": "modeling_d1.D1Model"}}'
     },
+    "fastino/GLiDE-9B": {
+        "config.json": "{}",
+        "decision_config.json": '{"prompt_format": "quick-empty-think-medium-v1"}',
+    },
 }
 LAYA_FILES = {  # the root checkpoint, plus a second one in a sub-folder
     "model.safetensors": 843_000_000,
@@ -49,7 +53,7 @@ def hub(monkeypatch, tmp_path):
     calls = []
 
     class Api:
-        def model_info(self, repo_id, files_metadata=False):
+        def model_info(self, repo_id, files_metadata=False, revision=None):
             if repo_id not in REPOS:
                 request = httpx.Request("GET", "https://huggingface.co/api/models/x")
                 raise RepositoryNotFoundError(
@@ -185,6 +189,14 @@ def test_yes_skips_the_licence_question(hub, terminal, monkeypatch):
     result = invoke("LiquidAI/d1-3B", "--yes")
     assert result.exit_code == 0, result.output
     assert "note: d1's weights" in result.stderr
+
+
+def test_glide_notes_fastinos_licence(hub):
+    result = invoke("fastino/GLiDE-9B")
+    assert result.exit_code == 0, result.output
+    assert "note: GLiDE's weights are under the Fastino Community License" in result.stderr
+    assert '"Built with Fastino GLiDE"' in result.stderr
+    assert len(hub) == 2  # the JSON files, then the model
 
 
 def test_other_families_note_nothing(hub):
@@ -438,6 +450,28 @@ def remote_h2o(monkeypatch, tmp_path):
     return serve(monkeypatch, tmp_path, release)
 
 
+@pytest.fixture
+def remote_glide(monkeypatch, tmp_path):
+    """The same for a tiny GLiDE 9B release, with the release's extra files."""
+    from tiny_models import write_glide
+
+    release = write_glide(tmp_path / "release", "9b")
+    for name in (
+        "README.md",
+        "NOTICE",
+        "chat_template.jinja",
+        "generation_config.json",
+        "requirements.txt",
+        "glide/model.py",
+        "glide/recurrent.py",
+        "assets/fastino-glide-banner.svg",
+        "licenses/Qwen3.5-9B-LICENSE",
+    ):
+        (release / name).parent.mkdir(parents=True, exist_ok=True)
+        (release / name).write_text("{}\n")
+    return serve(monkeypatch, tmp_path, release)
+
+
 def serve(monkeypatch, tmp_path, release):
     import shutil
 
@@ -624,6 +658,54 @@ def test_a_quantized_pplx_v12_download_equals_a_converted_copy(remote_pplx_joint
     assert not (out / "source").exists() and not (out / "evaluation").exists()
     model = mlx_decision.load(out)
     assert isinstance(model.backend, JointBackend)
+    assert 0 <= model.decide("refund please", {"q": {"type": "noul"}}).answers["q"].noul <= 1
+
+
+def test_a_glide_download_fetches_only_what_it_loads(remote_glide, tmp_path):
+    import mlx_decision
+
+    check = download.check_repo("fastino/tiny-glide")
+    assert check.family == "glide" and check.convertible
+    out = download.download(check.repo_id, tmp_path / "full", check.files, check.revision)
+    assert sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()) == [
+        "LICENSE",
+        "NOTICE",
+        "README.md",
+        "config.json",
+        "decision_config.json",
+        "licenses/Qwen3.5-9B-LICENSE",
+        "model-00001-of-00002.safetensors",
+        "model-00002-of-00002.safetensors",
+        "model.safetensors.index.json",
+        "readout.safetensors",
+        "tokenizer.json",
+    ]
+    model = mlx_decision.load(out)
+    assert model.backend.backbone.language_model.model.midloop.passes == 2
+    assert 0 <= model.decide("refund please", {"q": {"type": "noul"}}).answers["q"].noul <= 1
+
+
+def test_a_quantized_glide_download_equals_a_converted_copy(remote_glide, tmp_path):
+    import json
+
+    import mlx_decision
+    from mlx_decision.convert import convert
+    from mlx_decision.registry import MARKER_FILE
+
+    check = download.check_repo("fastino/tiny-glide")
+    out = download.download_quantized(check, 4, tmp_path / "models" / "tiny-glide")
+    assert_same_model(out, convert(remote_glide.release, tmp_path / "converted", bits=4))
+    for name in ("readout.safetensors", "decision_config.json", "NOTICE", "LICENSE"):
+        assert (out / name).read_bytes() == (remote_glide.release / name).read_bytes(), name
+    assert (out / "licenses" / "Qwen3.5-9B-LICENSE").exists()
+    marker = json.loads((out / MARKER_FILE).read_text())
+    assert marker["family"] == "glide" and marker["quantization"]["bits"] == 4
+    weights = download._weight_files(remote_glide.release)
+    assert len(weights) == 2 and remote_glide.events == [(name, []) for name in weights]
+    for name in ("glide", "assets", "chat_template.jinja", "requirements.txt"):
+        assert not (out / name).exists(), name
+    model = mlx_decision.load(out)
+    assert model.backend.backbone.language_model.model.midloop.passes == 2
     assert 0 <= model.decide("refund please", {"q": {"type": "noul"}}).answers["q"].noul <= 1
 
 

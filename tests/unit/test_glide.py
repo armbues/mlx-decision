@@ -294,3 +294,66 @@ def test_a_midloop_runs_without_a_cache(tiny_9b):
     language_model = tiny_9b.backend.backbone.language_model
     with pytest.raises(ValueError, match="midloop runs without a cache"):
         language_model(mx.array([[1, 2, 3]]), cache=language_model.make_cache())
+
+
+# Converting
+
+
+@pytest.fixture(scope="module")
+def release_9b(tmp_path_factory):
+    """The 9B shape with the release's notice and the base model's licence."""
+    folder = write_glide(tmp_path_factory.mktemp("glide") / "release-9b", "9b")
+    (folder / "NOTICE").write_text("test notice\n")
+    (folder / "licenses").mkdir()
+    (folder / "licenses" / "Qwen3.5-9B-LICENSE").write_text("Apache License 2.0\n")
+    return folder
+
+
+@pytest.mark.parametrize("bits", [8, 4])
+def test_a_converted_copy_is_glide_with_its_midloop_and_licences(release_9b, tmp_path, bits):
+    from mlx_decision.convert import convert
+    from mlx_decision.registry import MARKER_FILE
+
+    out = convert(release_9b, tmp_path / f"q{bits}", bits=bits)
+    marker = json.loads((out / MARKER_FILE).read_text())
+    assert marker["family"] == "glide" and marker["quantization"]["bits"] == bits
+    assert not marker["vision"]
+    for name in ("readout.safetensors", "decision_config.json", "LICENSE", "NOTICE"):
+        assert (out / name).read_bytes() == (release_9b / name).read_bytes(), name
+    assert (out / "licenses" / "Qwen3.5-9B-LICENSE").exists()
+    copy = mlx_decision.load(out)
+    assert copy.info()["family"] == "glide" and copy.info()["precision"] == f"{bits}-bit"
+    assert copy.backend.backbone.language_model.model.midloop.passes == 2
+    original = mlx_decision.load(release_9b).decide("please refund", QUESTIONS)
+    answers = copy.decide("please refund", QUESTIONS)
+    difference = abs(answers.answers["refund"].noul - original.answers["refund"].noul)
+    assert difference < (0.02 if bits == 8 else 0.1)
+
+
+def test_mixed_precision(release_9b, tmp_path, monkeypatch):
+    from mlx_decision.convert import convert
+    from mlx_decision.models import qwen_convert
+    from mlx_decision.models.qwen_convert import SENSITIVITY_FILE
+    from mlx_decision.registry import MARKER_FILE
+
+    monkeypatch.setattr(
+        qwen_convert,
+        "calibration_requests",
+        lambda: [{"state": "please refund", "questions": QUESTIONS}],
+    )
+    out = convert(release_9b, tmp_path / "mixed", target_bits=4.5, group_size=32)
+    assert json.loads((out / SENSITIVITY_FILE).read_text())["average_bits"] <= 4.5
+    marker = json.loads((out / MARKER_FILE).read_text())
+    assert marker["family"] == "glide" and marker["mixed"]["target_bits"] == 4.5
+    assert "quantized_output_embeddings" not in marker  # the release has none
+    assert (out / "licenses" / "Qwen3.5-9B-LICENSE").exists()
+    model = mlx_decision.load(out)
+    assert model.info()["precision"] == "mixed 4.5-bit"
+    assert model.decide("please refund", QUESTIONS).answers
+
+
+def test_no_output_embeddings_to_keep(folder, tmp_path):
+    from mlx_decision.convert import convert
+
+    with pytest.raises(ValueError, match="glide models have no output embeddings to keep"):
+        convert(folder, tmp_path / "out", bits=4, quantize_output_embeddings=False)

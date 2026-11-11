@@ -36,7 +36,9 @@ def fake_check(repo_id: str) -> RepoCheck:
     if repo_id == "org/missing":
         request = httpx.Request("GET", f"https://huggingface.co/api/models/{repo_id}")
         raise RepositoryNotFoundError("missing", response=httpx.Response(404, request=request))
-    family = {"vllm-sr": "d3", "LiquidAI": "d1"}.get(repo_id.split("/")[0], "clef")
+    family = {"vllm-sr": "d3", "LiquidAI": "d1", "fastino": "glide"}.get(
+        repo_id.split("/")[0], "clef"
+    )
     size = int(1.2 * GB) if repo_id == "vllm-sr/d3-edge" else 16 * GB
     return RepoCheck(repo_id, size, family, weight_bytes=size, quantizable_bytes=int(size * 0.9))
 
@@ -137,6 +139,17 @@ def test_a_licence_note_comes_before_the_download(studio, page, hub):
     # d1 is not stored quantized: full size only, and the sheet says so.
     expect(sheet.locator(".qopt b")).to_have_text(["Original"])
     expect(sheet.locator(".opts .note")).to_contain_text("not stored quantized")
+
+
+def test_glides_licence_note_comes_with_its_quantized_options(studio, page, hub):
+    open_studio(page, studio, "models")
+    page.keyboard.press("Meta+d")
+    sheet = page.locator(".sheet")
+    sheet.locator(".fam[data-family='glide']").click()
+    expect(sheet.locator(".notice.info")).to_contain_text("Fastino Community License")
+    expect(sheet.locator(".notice.info")).to_contain_text("Built with Fastino GLiDE")
+    # Unlike d1, GLiDE is stored quantized too.
+    expect(sheet.locator(".qopt b")).to_have_text(["Original", "8-bit", "4-bit"])
 
 
 def test_a_quantized_download_says_it_takes_the_gpu_and_waits_for_a_gpu_job(studio, page, hub):

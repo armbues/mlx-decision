@@ -1595,8 +1595,8 @@ def convert(
             min=2,
             max=8,
             help="Mixed precision: average bits per weight, allocated by measured "
-            "sensitivity (Clef, pplx v1.2, d3, Base Labs, H2O-Lightning; implies --quantize; "
-            "takes a few minutes).",
+            "sensitivity (Clef, pplx v1.2, d3, GLiDE, Base Labs, H2O-Lightning; implies "
+            "--quantize; takes a few minutes).",
         ),
     ] = None,
     events: Annotated[

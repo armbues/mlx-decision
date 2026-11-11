@@ -182,6 +182,17 @@ def test_the_licence_comes_with_the_check(make_studio, monkeypatch):
     assert [option["bits"] for option in body["options"]] == [0]  # d1 does not convert
 
 
+def test_glides_licence_comes_with_the_check_and_it_converts(make_studio, monkeypatch):
+    monkeypatch.setattr(
+        downloads_route,
+        "check_repo",
+        lambda repo_id: RepoCheck(repo_id, 16 * GB, "glide", weight_bytes=16 * GB),
+    )
+    body = check(make_studio(), "fastino/GLiDE-9B").json()
+    assert body["family_title"] == "GLiDE" and "Fastino Community License" in body["licence"]
+    assert [option["bits"] for option in body["options"]] == [0, 8, 4]
+
+
 def test_download_module_is_the_one_the_route_checks_with():
     assert downloads_route.check_repo is download.check_repo
 

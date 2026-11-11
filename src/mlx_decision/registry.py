@@ -504,6 +504,7 @@ register_family(
     loader="mlx_decision.models.glide.model:load",
     capabilities="mlx_decision.models.glide.model:capabilities",
     listing=Listing("GLiDE", "Fastino", "pplx's readout with its own prompt, 0.8B to 9B; text"),
+    converter="mlx_decision.models.glide.convert:convert",
     known_models=(
         KnownModel(
             "fastino/GLiDE-9B",
