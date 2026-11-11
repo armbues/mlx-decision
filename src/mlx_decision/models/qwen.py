@@ -1,4 +1,6 @@
-"""What the Qwen3.5-based families (Clef, pplx, d3, Base Labs, H2O) share: images and precision."""
+"""What the Qwen3.5-based families (Clef, pplx, d3, GLiDE, Base Labs, H2O) share.
+
+Images and precision."""
 
 import json
 from pathlib import Path

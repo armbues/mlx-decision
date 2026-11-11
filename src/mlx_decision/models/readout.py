@@ -1,6 +1,6 @@
 """The readout shared by the families that answer from the last hidden state.
 
-pplx, d3, Base Labs, H2O and d1 read a question's answer from the hidden
+pplx, d3, GLiDE, Base Labs, H2O and d1 read a question's answer from the hidden
 state at its last token: one row per scored token (H2O: the option labels'
 rows of the tied embeddings; Base Labs: the answer codes' rows of the LM
 head, or of the tied embeddings without a stored head; d1: the rows of

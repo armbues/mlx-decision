@@ -50,15 +50,26 @@ def capabilities(path: Path, options: dict) -> Capabilities:
     return letter_capabilities(path, PRESET, options)
 
 
-def load(path: Path, max_input_tokens: int | None = None) -> LetterBackend:
+def load(
+    path: Path, max_input_tokens: int | None = None, fit_weights: Path | None = None
+) -> LetterBackend:
     """Load a GLiDE model from a release folder or a converted copy (text only).
 
     ``max_input_tokens`` sets the limit per question's sequence (default
     40,000, the release's; at most 262,144, the backbone's context); longer
     input is refused, not cut. A midloop in the decision config runs in
-    every pass.
+    every pass. ``fit_weights`` is a LoRA fit's ``fit.safetensors``: its
+    adapters are fused into the backbone's weights (applied unfused when
+    they are quantized).
     """
     loop = midloop(path)
     backend = load_letter(path, PRESET, max_input_tokens)
     backend.backbone.language_model.model.midloop = loop
+    if fit_weights is not None:
+        import mlx.core as mx
+
+        from ...adapters import load_adapters
+
+        load_adapters(backend.adapter_targets(), fit_weights)
+        mx.eval(backend.backbone.parameters())
     return backend

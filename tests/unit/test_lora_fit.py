@@ -195,7 +195,7 @@ def test_training_fit_says_which_method_ran(tmp_path):
     assert "method: lora, then calibrate (rank 4, learning rate 0.0001;" in result.stdout
     shown = CliRunner().invoke(app, ["training", "fit", "--help"], terminal_width=200).output
     help_text = " ".join(shown.replace("│", " ").split())
-    assert "lora (d3, d1 LFM3" in help_text and "--rank" in help_text
+    assert "lora (d3, GLiDE, d1 LFM3" in help_text and "--rank" in help_text
     assert "--learning-rate" in help_text
 
 

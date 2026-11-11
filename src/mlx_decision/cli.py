@@ -1946,9 +1946,9 @@ def training_fit(
         typer.Option(
             "--method",
             help="auto (the family's own kind, then calibrate; the default), calibrate (every "
-            "family), head (Clef), readout (pplx, d3, Base Labs, H2O-Lightning, d1 LFM3, d1), "
-            "finetune (Laya, Julia) or lora (d3, d1 LFM3: adapts the network itself; minutes "
-            "where readout takes seconds).",
+            "family), head (Clef), readout (pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, "
+            "d1), finetune (Laya, Julia) or lora (d3, GLiDE, d1 LFM3: adapts the network itself; "
+            "minutes where readout takes seconds).",
         ),
     ] = None,
     validation: Annotated[

@@ -1,4 +1,4 @@
-"""The LoRA fit: low-rank adapters on the network of a family that reads out (d3, d1 LFM3).
+"""The LoRA fit: low-rank adapters on the network of a family that reads out (d3, GLiDE, d1 LFM3).
 
 The adapters (``adapters.LoRALinear``) go on the MLP projections of every
 decoder layer; with them train a copy of each fitted question's readout

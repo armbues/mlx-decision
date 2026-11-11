@@ -30,6 +30,7 @@ MAIN_KIND = {
     "clef": "head",
     "pplx": "readout",
     "d3": "readout",
+    "glide": "readout",
     "baselabs": "readout",
     "h2o": "readout",
     "d1lfm3": "readout",
@@ -39,7 +40,7 @@ MAIN_KIND = {
 }
 # The families a ``lora`` fit adapts (offered beside their main kind, never
 # ``auto``'s pick: it takes minutes where the readout takes seconds).
-LORA_FAMILIES = ("d3", "d1lfm3")
+LORA_FAMILIES = ("d3", "glide", "d1lfm3")
 # The kinds that train in epochs, and their default number of epochs.
 EPOCHS = {"head": 3, "finetune": 3, "lora": 2}
 # What each kind does, as the summary before a fit and the menus say it.
@@ -169,11 +170,12 @@ CLEF_PROMPT_TOKENS = 130
 STATE_BYTES = 2
 
 
-# The lora fit (d3, d1 LFM3; measured on d3-edge and d1-2B, 125 to 3,300
-# tokens): 24 bytes per trained parameter (float32 weights, gradients and
+# The lora fit (d3, GLiDE, d1 LFM3; measured on d3-edge and d1-2B, 125 to
+# 3,300 tokens): 24 bytes per trained parameter (float32 weights, gradients and
 # their sum over a step, two moments, the kept epoch's copy); a checkpointed
 # step's peak, LORA_STEP_BYTES plus LORA_TOKEN_BYTES per token, hidden unit
-# and layer of the longest pass (d3-edge 19.5, d1-2B 17.8; the step's own
+# and layer run of the longest pass (a midloop's repeats count; d3-edge 19.5,
+# d1-2B 17.8; the step's own
 # fixed part 0.45 to 0.93 GB); the vision tower's rows of every training
 # image, kept for the run, at 2 bytes per image token and hidden unit.
 LORA_PARAMETER_BYTES = 24
@@ -190,6 +192,21 @@ def lora_sizes(path: Path) -> tuple[int, int, int]:
     return text["hidden_size"], text["intermediate_size"], text["num_hidden_layers"]
 
 
+def pass_layers(path: Path) -> int:
+    """The layers one pass runs: every layer once, plus a midloop's repeats."""
+    _, _, layers = lora_sizes(path)
+    file = path / "decision_config.json"
+    if not file.exists():
+        return layers
+    from ..models.glide.config import read_midloop
+
+    midloop = read_midloop(json.loads(file.read_text()), layers)
+    if midloop is None:
+        return layers
+    repeated = sum(last - first + 1 for first, last in midloop.blocks)
+    return layers + repeated * (midloop.passes - 1)
+
+
 def lora_parameters(path: Path, rank: int = LORA_RANK) -> int:
     """Adapter parameters on the MLP projections of every layer (three a layer,
     each ``rank`` by inputs plus outputs)."""
@@ -200,7 +217,8 @@ def lora_parameters(path: Path, rank: int = LORA_RANK) -> int:
 def lora_image_tokens(family: str, path: Path, options: dict) -> Callable[[Any], int]:
     """An image's tokens in a d3 or d1 LFM3 prompt, from its header and the
     release's processor settings (``max_image_pixels`` as the loader takes it);
-    ``IMAGE_TOKENS`` for one that does not open."""
+    ``IMAGE_TOKENS`` for one that does not open, and for a family that takes
+    no images (GLiDE: the fit refuses them)."""
     from dataclasses import replace
 
     from ..backbones.qwen3_5.preprocess import ImageConfig, image_tokens
@@ -216,7 +234,7 @@ def lora_image_tokens(family: str, path: Path, options: dict) -> Callable[[Any],
 
         def size(width: int, height: int) -> tuple[int, int]:
             return width, height
-    else:
+    elif family == "d1lfm3":
         from ..models.d1lfm3.config import settings
         from ..models.d1lfm3.prompt import picture_size
 
@@ -225,6 +243,8 @@ def lora_image_tokens(family: str, path: Path, options: dict) -> Callable[[Any],
 
         def size(width: int, height: int) -> tuple[int, int]:
             return picture_size(width, height, top)
+    else:
+        return lambda image: IMAGE_TOKENS
 
     def count(image: Any) -> int:
         try:
@@ -327,8 +347,8 @@ def kind_bytes(
         parameters, _ = head_parameters(path)
         return parameters * HEAD_PARAMETER_BYTES + tokens * HEAD_TOKEN_BYTES + SHARD_BYTES
     if kind == "lora":
-        hidden, _, layers = lora_sizes(path)
-        step = LORA_STEP_BYTES + LORA_TOKEN_BYTES * tokens * hidden * layers
+        hidden, _, _ = lora_sizes(path)
+        step = LORA_STEP_BYTES + LORA_TOKEN_BYTES * tokens * hidden * pass_layers(path)
         features = kept * hidden * FEATURE_BYTES
         return lora_parameters(path) * LORA_PARAMETER_BYTES + step + features
     if kind != "finetune":

@@ -357,3 +357,63 @@ def test_no_output_embeddings_to_keep(folder, tmp_path):
 
     with pytest.raises(ValueError, match="glide models have no output embeddings to keep"):
         convert(folder, tmp_path / "out", bits=4, quantize_output_embeddings=False)
+
+
+# Training
+
+
+def test_glide_takes_the_readout_fit_and_lora():
+    from mlx_decision.training import plan
+
+    assert plan.kinds("glide") == ["readout", "lora", "calibrate"]
+    assert plan.resolve("glide", "auto") == ["readout", "calibrate"]
+
+
+def test_the_lora_estimate_counts_the_midloops_repeats(folder, release_9b):
+    from mlx_decision.training import plan
+
+    assert plan.pass_layers(folder) == 8
+    # 12 layers, and the blocks 2-4 and 6-8 once more.
+    assert plan.pass_layers(release_9b) == 12 + 3 + 3
+
+
+def test_a_lora_fit_through_the_midloop_is_served_as_it_was_trained(release_9b, tmp_path):
+    import mlx.core as mx
+    from test_readout_fit import labelled
+
+    from mlx_decision.fitted import FIT_FILE
+    from mlx_decision.training import evaluate, fit
+
+    data, validation = labelled(40), labelled(12)
+    device = mx.default_device()
+    # On the CPU: the GPU's float32 matmuls round fused and unfused weights apart.
+    mx.set_default_device(mx.cpu)
+    try:
+        result = fit(
+            release_9b, data, output=tmp_path / "fitted", method="lora", validation=validation
+        )
+        scored = evaluate(tmp_path / "fitted", validation).models[0].questions
+    finally:
+        mx.set_default_device(device)
+    assert result.kinds == ["lora", "calibrate"]
+    assert {name.split(".")[0] for name in mx.load(str(tmp_path / "fitted" / FIT_FILE))} == {
+        "lora",
+        "readout",
+        "calibration",
+    }
+    fitted = mlx_decision.load(tmp_path / "fitted")
+    assert fitted.info()["family"] == "glide"
+    assert fitted.backend.base.backbone.language_model.model.midloop.passes == 2
+    for question_id, entry in result.metrics.items():
+        after = entry["after"]
+        assert scored[question_id]["accuracy"] == after["accuracy"]
+        assert scored[question_id]["log_loss"] == pytest.approx(after["log_loss"], abs=2e-4)
+
+
+def test_a_fit_on_images_is_refused(folder, tmp_path):
+    from test_image_data import image_folder
+
+    from mlx_decision.training import fit
+
+    with pytest.raises((DecisionError, ValueError), match="image"):
+        fit(folder, image_folder(tmp_path / "pets", 6), output=tmp_path / "fitted")
