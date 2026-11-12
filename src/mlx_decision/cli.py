@@ -469,9 +469,10 @@ MaxInputOption = Annotated[
         min=16,
         help="Input limit in tokens; longer states are cut (or refused by models that do not "
         "cut; pplx v1.2 answers a longer request in parts). Default: the model's own (Clef "
-        "16,384; pplx v1.2 32,768 per request, v1.1 8,192; d3 32,768; Base Labs 16,384; "
-        "H2O-Lightning 40,960; d1 LFM3 32,768 per set of 16 questions; d1 32,768; Laya 512 or "
-        "1,024; Julia 8,192). d3, Base Labs and pplx v1.2 take up to 262,144, d1 LFM3 up to "
+        "16,384; pplx v1.2 32,768 per request, v1.1 8,192; d3 32,768; GLiDE 40,000; Base Labs "
+        "16,384; H2O-Lightning 40,960; d1 LFM3 32,768 per set of 16 questions; d1 32,768; Laya "
+        "512 or 1,024; Julia 8,192). d3, GLiDE, Base Labs and pplx v1.2 take up to 262,144, d1 "
+        "LFM3 up to "
         "128,000, Laya and Julia up to 8,192; pplx v1.1, H2O-Lightning and d1 only a lower "
         "limit.",
     ),

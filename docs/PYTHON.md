@@ -97,7 +97,7 @@ errors below for memory and platform.
 
 `load` takes options per model: `max_input_tokens` changes the input limit
 (Laya and Julia up to 8,192, d1-2B up to 128,000 per set of questions,
-pplx v1.2, d3 and Base Labs up to 262,144; pplx v1.1, H2O-Lightning and
+pplx v1.2, d3, GLiDE and Base Labs up to 262,144; pplx v1.1, H2O-Lightning and
 d1-3B only lower),
 `strict_encoding=False` lets Julia cut what it would otherwise refuse,
 `dtype` sets Laya's and Julia's precision (default float16),

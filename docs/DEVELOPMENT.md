@@ -25,13 +25,14 @@ and are skipped when they are missing:
 - for `make test-slow`, in `$MLX_DECISION_MODELS` only, each against its
   release in bf16: `clef-8bit` (Clef 27B 8-bit, about 8 min),
   `pplx-decider-flash-v1.2` (about 25 s), `d3-flash` (about 9 min),
+  `GLiDE-0.8B`, `GLiDE-2B` and `GLiDE-9B` (about 50 s, 90 s and 9 min),
   `elephant-1` and `joey-1` (about 2 min and 30 s, and their image
   requests against the releases' own scoring, about 40 s and 15 s),
   `h2o-lightning-4b` (v1.4.2 in both readings, and the release's three
   probe requests, about 11 min), `d1-2B` (about 20 s) and `d1-3B` (about
   1.5 min).
 
-The token tests of pplx, d3, Base Labs, H2O-Lightning and d1 need only their
+The token tests of pplx, d3, GLiDE, Base Labs, H2O-Lightning and d1 need only their
 release's small files (tokenizer and configs) in the Hugging Face cache.
 The LFM2 backbone (d1's) is compared with `mlx-lm`'s when it is
 installed (`pip install mlx-lm`; not a dependency).
@@ -55,7 +56,14 @@ there; `--model` for the slow test, from `$MLX_DECISION_MODELS/d1-3B`).
 d3's comes from `scripts/make_d3_reference.py`, which runs the release's
 runtime on a small random model with the release's files; with `--model`
 it runs d3-flash's weights in bf16 for the slow test, which takes the
-release from `$MLX_DECISION_MODELS/d3-flash`. Base Labs' comes from
+release from `$MLX_DECISION_MODELS/d3-flash`. GLiDE's comes from
+`scripts/make_glide_reference.py`, which runs the releases' code on
+small random models in the 0.8B and 9B shapes (the 9B's with its
+repeated middle layers) with the releases' tokenizer; the release's
+code runs only there, and mlx-decision's GLiDE prompt is written from
+its documented and observed behaviour. With `--model` it runs a
+release's weights in bf16 for the slow test, which takes the release
+from `$MLX_DECISION_MODELS/GLiDE-0.8B`, `-2B` or `-9B`. Base Labs' comes from
 `scripts/make_baselabs_reference.py`, which runs the releases' engine
 (OneJev's `qev`, from a checkout at the pinned commit with the releases'
 `serve.patch` applied: `--onejev DIR`; the script checks both) on small

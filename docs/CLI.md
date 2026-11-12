@@ -53,7 +53,7 @@ response body. `--image FILE` (repeatable) sends images along with the
 state (Clef, pplx, d3, Base Labs, H2O-Lightning, d1 LFM3). `--max-input-tokens N`
 (also on `chat`, `server` and `mcp`) changes the model's input limit,
 e.g. to give Laya up to 8,192 tokens, d1-2B up to 128,000 per set of
-questions, or pplx v1.2, d3 and Base Labs up to 262,144; `--noul-floor`
+questions, or pplx v1.2, d3, GLiDE and Base Labs up to 262,144; `--noul-floor`
 changes H2O-Lightning's [yes/no floor](MODELS.md#h2o-lightning).
 `--reading two-way` or `--reading one-way` (also on `chat`, `server`,
 `web`, `mcp` and `benchmark`) picks how H2O-Lightning from v1.4 reads a
@@ -198,7 +198,9 @@ it, which you then pass to `-m`; an empty answer keeps the Hugging Face
 cache); `--local-dir` names the folder directly. It warns before
 downloading a repository no supported model family can load, and shows a
 model's own terms of use where it has them (d1-2B and d1-3B: commercial use only
-below $10 million annual revenue), asking before it downloads; `--yes`
+below $10 million annual revenue; GLiDE: production use by a company above
+that needs an agreement with Fastino, and commercial use shows "Built with
+Fastino GLiDE"), asking before it downloads; `--yes`
 skips both questions. Private or gated repos need `HF_TOKEN`. Ctrl-C
 stops the download and removes the model's new folder, so no half model
 is left (in the Hugging Face cache, the Hub keeps its unfinished files
@@ -207,12 +209,13 @@ progress as JSON lines for other programs, as [`training fit`](TRAINING.md#progr
 does, and asks nothing.
 
 Some releases are pinned to the commit mlx-decision was checked against
-(H2O-Lightning-4B at v1.4.2, pplx-decider v1.1 27B): `download` and
+(H2O-Lightning-4B at v1.4.2, pplx-decider v1.1 27B, the GLiDE models):
+`download` and
 loading by repo id take that commit, not the repository's latest, so a
 later release does not reach you before it is checked. A local folder
 loads as it is.
 
-Clef, pplx, d3, Base Labs and H2O-Lightning models can also be stored quantized. After the model, the menu asks
+Clef, pplx, d3, GLiDE, Base Labs and H2O-Lightning models can also be stored quantized. After the model, the menu asks
 for full size, 8-bit or 4-bit, with the size of each and which of them fit
 in the Mac's memory (the largest that fits is the default); `--bits 8` or
 `--bits 4` chooses without asking:
@@ -237,7 +240,7 @@ as changed, since it no longer holds the repo's files.
 
 ## Quantizing: `convert`
 
-Laya, Julia, d1 LFM3 and d1 load as released. Clef, pplx, d3, Base Labs and H2O-Lightning can be
+Laya, Julia, d1 LFM3 and d1 load as released. Clef, pplx, d3, GLiDE, Base Labs and H2O-Lightning can be
 written as a smaller copy:
 
 ```bash
@@ -284,6 +287,13 @@ d3-flash's 8-bit copy stays within 0.003 of the release on the questions
 checked, its 4-bit copy within 0.037. The smallest models lose more:
 d3-edge in uniform 4-bit changed 30 clear answers of 276 against its own
 bf16. Use them at full size or 8-bit.
+
+GLiDE takes all of these, mixed precision included; the readout and
+the licence files are copied as released. Against the release's code
+on its test set (278 questions), GLiDE-9B's 8-bit copy changed 2
+answers, both near ties (largest difference 0.045), uniform 4-bit 14,
+13 of them clear ones (0.18): prefer 8-bit. Its licence applies to the
+copies too.
 
 H2O-Lightning takes all of these, mixed precision included (about 4
 minutes to measure). Against the release's code on its test set (v1.4.2

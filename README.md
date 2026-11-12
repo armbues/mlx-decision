@@ -157,6 +157,8 @@ suggests one by your Mac's memory.
 | Perplexity's [pplx-decider-flash-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.2) | 4B | text, images | 9.1 GB (8-bit: 5.1 GB, 4-bit: 3.0 GB) | all questions of a request in one pass; distilled from the 27B |
 | Perplexity's [pplx-decider-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-v1.2) | 27B | text, images | 52 GB (8-bit: 29 GB, 4-bit: 17 GB) | as flash, and more accurate |
 | vLLM Semantic Router's [d3-flash](https://huggingface.co/vllm-sr/d3-flash) | 9B | text, images | 19 GB (8-bit: 12 GB) | entailment, knowledge, calibrated scores; five more sizes from 0.6B to 27B |
+| Fastino's [GLiDE-9B](https://huggingface.co/fastino/GLiDE-9B) | 9B | text | 21 GB (8-bit: 12 GB) | entailment and science questions, calibrated; commercial use limited by its licence |
+| Fastino's [GLiDE-2B](https://huggingface.co/fastino/GLiDE-2B) | 2B | text | 6.3 GB | small and fast, level with the 9B on answer type and offensive tweets; a 0.8B too (3.7 GB); commercial use limited by its licence |
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 18 GB (8-bit: 11 GB) | entailment and knowledge, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 8-bit: 33 GB | as elephant-1; not measured here beyond a check of its 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 5.0 GB (8-bit: 3.4 GB) | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
@@ -191,6 +193,8 @@ AI's hosted model, for comparison.
 | pplx v1.1 27B (8-bit) | 94.0 | 79.6 | 66.8 | **96.8** | 58.0 |
 | pplx-decider-flash-v1.2 | 93.6 | 77.9 | 61.8 | 93.8 | 60.6 |
 | d3-flash | 85.8 | 77.7 | 64.3 | 95.2 | 57.2 |
+| GLiDE-9B | 87.4 | 80.9 | 74.2 | 95.6 | 60.1 |
+| GLiDE-2B | 87.8 | 79.4 | 56.2 | 85.8 | 54.5 |
 | elephant-1 | 89.6 | 75.9 | **74.5** | **96.8** | 53.9 |
 | joey-1 | 80.0 | 80.5 | 56.5 | 83.0 | 43.7 |
 | H2O-Lightning-4B | 89.0 | 80.0 | 60.4 | 93.0 | **61.4** |
@@ -210,8 +214,10 @@ Clef does not. elephant-1, a 9B model, is the best on entailment, ahead
 of Jev, and level with the 27B pplx on science questions (its model card
 lists public decision data among its training data without naming the
 datasets). joey-1, its 2B sibling, is close to the best on offensive
-tweets and weaker on answer type and sentiment. d1-2B, at 1.9B, is level
-with d1-3B. The
+tweets and weaker on answer type and sentiment. GLiDE-9B, on d3-flash's
+backbone, is ahead of it on all five and level with elephant-1 on
+entailment (its model card does not name its training data). d1-2B, at
+1.9B, is level with d1-3B. The
 small models are near chance on entailment and science questions, as
 their model cards lead one to expect. pplx-decider-flash-v1.2, at 4B,
 is close to the 27B on answer type; H2O-Lightning-4B, also 4B, is the
@@ -289,15 +295,18 @@ Questions and bug reports go to the
 
 mlx-decision is an independent open-source project, not affiliated with or
 endorsed by Cloudflare, Perplexity, the vLLM Semantic Router project,
-Baseten (Base Labs), the OneJev project, H2O.ai, LiquidAI, TypeSafe AI, Convai Innovations or Supersonic Labs. Its server speaks a request and response format
+Fastino, Baseten (Base Labs), the OneJev project, H2O.ai, LiquidAI, TypeSafe AI, Convai Innovations or Supersonic Labs. Its server speaks a request and response format
 compatible with TypeSafe AI's public Jev API. Clef and clef-flash
 (Cloudflare), pplx-decider (Perplexity), the d3 models (vLLM Semantic
 Router), H2O-Lightning (H2O.ai), Laya
 (Convai Innovations) and Julia 1 (Supersonic Labs) are used under their
 Apache-2.0 licences, elephant-1, mammoth-1 and joey-1 (Base Labs) under the MIT
-licence, d1-2B and d1-3B (LiquidAI) under the LFM Open License v1.0;
-this package downloads them from Hugging Face and does not ship their
-weights.
+licence, d1-2B and d1-3B (LiquidAI) under the LFM Open License v1.0,
+and the GLiDE models (Fastino) under the Fastino Community License
+(free; production use by a company with more than $10 million in annual
+revenue needs an agreement with Fastino, and commercial use shows "Built
+with Fastino GLiDE"); this package downloads them from Hugging Face and
+does not ship their weights.
 
 ## Licence
 
@@ -315,9 +324,10 @@ joint request format), the d3 prompt from
 d3-flash's, the Base Labs prompt from [OneJev](https://github.com/OmniJev/OneJev),
 which serves Base Labs' models; the H2O-Lightning
 prompt, its selection of a long state's parts and the lifting of images
-out of the state from H2O-Lightning's release; the d1 LFM3 and d1 prompts and answer reading were written from
-d1-2B's and d1-3B's documented and observed behaviour, without their
-releases' code; the Laya and Julia
+out of the state from H2O-Lightning's release; the GLiDE, d1 LFM3 and d1
+prompts and answer reading were written from the GLiDE models', d1-2B's
+and d1-3B's documented and observed behaviour, without their releases'
+code; the Laya and Julia
 head and input encoding are ported from the
 [laya](https://pypi.org/project/laya/) package and Julia 1's release (all
 Apache-2.0). The Studio's page ships
@@ -327,4 +337,4 @@ Apache-2.0). The Studio's page ships
 public domain or CC0 (`tests/parity/images/SOURCES.md`). Model weights keep
 their own licence (Clef, clef-flash, pplx-decider, d3, H2O-Lightning,
 Laya, Julia 1: Apache-2.0; elephant-1, mammoth-1, joey-1: MIT; d1-2B, d1-3B: LFM
-Open License v1.0).
+Open License v1.0; GLiDE: Fastino Community License).

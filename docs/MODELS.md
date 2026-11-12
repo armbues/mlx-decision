@@ -6,7 +6,7 @@ memory it needs. The README has a short version of this table.
 - [Which model to start with](#which-model-to-start-with)
 - [How they read a request](#how-they-read-a-request)
 - [Memory](#memory)
-- [Clef](#clef), [pplx](#pplx), [d3](#d3), [Base Labs](#base-labs),
+- [Clef](#clef), [pplx](#pplx), [d3](#d3), [GLiDE](#glide), [Base Labs](#base-labs),
   [H2O-Lightning](#h2o-lightning), [d1 LFM3](#d1-lfm3), [d1](#d1), [Laya](#laya),
   [Julia](#julia)
 
@@ -17,6 +17,9 @@ memory it needs. The README has a short version of this table.
 | Perplexity's [pplx-decider-flash-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.2) | 4B | text, images | 32,768 tokens per request (up to 262,144) | 9.1 GB of weights (8-bit: 5.1 GB, 4-bit: 3.0 GB) | - | - | all questions of a request in one pass, images up to 1.6 MP; distilled from the 27B |
 | Perplexity's [pplx-decider-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-v1.2) | 27B | text, images | 32,768 tokens per request (up to 262,144) | 52 GB (8-bit: 29 GB, 4-bit: 17 GB) | - | - | as flash, and more accurate (Perplexity's Decision Index 68.1 against 58.9) |
 | vLLM Semantic Router's [d3-flash](https://huggingface.co/vllm-sr/d3-flash) | 9B | text, images | 32,768 tokens per question (up to 262,144) | 19 GB (8-bit: 12 GB) | 0.23 s | - | entailment, knowledge, images, calibrated scores; five more sizes from 0.6B to 27B |
+| Fastino's [GLiDE-9B](https://huggingface.co/fastino/GLiDE-9B) | 9B | text | 40,000 tokens per question (up to 262,144) | 21 GB (8-bit: 12 GB) | 0.29 s | - | entailment and science questions, calibrated; commercial use limited by its licence |
+| Fastino's [GLiDE-2B](https://huggingface.co/fastino/GLiDE-2B) | 2B | text | 40,000 tokens per question (up to 262,144) | 6.3 GB | 0.05 s | - | small and fast, level with the 9B on answer type and offensive tweets; commercial use limited by its licence |
+| Fastino's [GLiDE-0.8B](https://huggingface.co/fastino/GLiDE-0.8B) | 0.8B | text | 40,000 tokens per question (up to 262,144) | 3.7 GB | 0.03 s | - | the smallest GLiDE, not on the benchmarks; commercial use limited by its licence |
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 16,384 tokens per question (up to 262,144) | 18 GB (8-bit: 11 GB) | 0.29 s | - | entailment and science questions, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 16,384 tokens per question (up to 262,144) | 8-bit: 33 GB | - | - | as elephant-1; checked only as an 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 16,384 tokens per question (up to 262,144) | 5.0 GB (8-bit: 3.4 GB) | 0.07 s | - | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
@@ -36,7 +39,8 @@ d1-3B, whose own code is about as fast (0.9 to 1.2 times). Clef 27B's
 reference does not fit that Mac in bf16, so its speedup was measured on
 an M2 Ultra; pplx's was not measured (v1.2 not yet on speed either), nor
 H2O-Lightning's, whose release runs on vLLM with CUDA. d3-flash's own runtime was compared over a whole
-test set, not per request: it took 2.9 times as long; Base Labs'
+test set, not per request: it took 2.9 times as long; GLiDE's code,
+with GLiDE-9B, 3.2 times (with GLiDE-0.8B, 7.1 times); Base Labs'
 engine, with elephant-1, 3.6 times as long. How the models
 differ is [below](#how-they-read-a-request).
 
@@ -50,12 +54,18 @@ By your Mac's memory, among the models measured on the
   one-way when many questions ask about one long state, then its 8-bit
   copy); d1-3B, small and fast (0.06 s a question), or d1-2B, smaller
   and faster still (0.04 s), with pictures, level with d1-3B; check
-  their licence before commercial use.
+  their licence before commercial use. For entailment, an 8-bit copy
+  of GLiDE-9B (9.3 GB to load, 11.9 GB at its peak on 40,000-token
+  questions, at the edge of a 16 GB Mac's GPU working set): the full
+  model scores 74.2% on ANLI round 3, and the copy stays within 0.045
+  of it on the test set (it was not run on the benchmarks itself);
+  text only, and its licence also limits commercial use.
 - **32 GB or more**: clef-flash, the most accurate on classification
   (TREC 96.8%), with images; elephant-1 when entailment matters (ANLI
   round 3: 74.5% against clef-flash's 50.8%, ahead of Jev) and for
-  science questions (OpenBookQA 96.8%), with images too; d3-flash
-  next on entailment (64.3%).
+  science questions (OpenBookQA 96.8%), with images too; GLiDE-9B,
+  level with it on entailment (74.2%) and better calibrated, for text;
+  d3-flash next (64.3%).
 - **48 GB or more**: an 8-bit copy of Clef 27B (a little ahead of
   clef-flash on entailment and calibration) or of pplx-decider-v1.2
   (not measured yet; its v1.1 was the only local model close to Jev on
@@ -78,8 +88,8 @@ in the Studio, on your own examples, says more than any benchmark.
 The models differ in size and in how they read a request. Clef reads the
 state once and answers all questions together; pplx v1.2 reads the state
 and all questions as one sequence, so the questions see each other and
-its input limit applies to the whole request; d3, Laya, Julia and pplx
-v1.1 read each question on its own, with the whole state, so their input
+its input limit applies to the whole request; d3, GLiDE, Laya, Julia
+and pplx v1.1 read each question on its own, with the whole state, so their input
 limit applies per question and their time grows with the number of
 questions.
 d1 also reads each question on its own, but after the state, which it
@@ -99,7 +109,7 @@ questions share a set and in what order.
 Before reading the weights, loading checks that the model fits: its
 weights plus 10% must be within the GPU's recommended working set
 (macOS swaps beyond it). A model that does not fit is refused with both
-sizes and, for Clef, pplx, d3, Base Labs and H2O-Lightning, the `convert` command for a
+sizes and, for Clef, pplx, d3, GLiDE, Base Labs and H2O-Lightning, the `convert` command for a
 smaller copy that fits.
 `--no-memory-check` loads it anyway.
 
@@ -302,6 +312,66 @@ smaller sizes agree with their releases on a sample of 26 questions
 (within 0.011 to 0.030; d3-nano 0.058 on one 255-option question, where
 its own release moves 0.026 between the Mac's GPU and CPU). d3 27B was
 not run.
+
+## GLiDE
+
+Fastino's GLiDE models are built on Qwen3.5 and read text only, with
+pplx v1.1's design and their own prompt: each question is its own
+sequence with the whole state, and the answer is read out under letter
+codes. GLiDE-9B runs two blocks of six middle layers twice in every
+pass (its "midloop"), 44 layer runs for 32 layers. They answer up to
+255 options and 2 to 255 score levels; images are refused. The input
+limit applies per question: 40,000 tokens by default, as in the release;
+`--max-input-tokens` (Python: `max_input_tokens`) raises it up to
+262,144, the backbone's context. Longer input is refused, never cut.
+The fourth size, GLiDE-0.4B, is an encoder and is not supported yet.
+
+| Model | Disk (bf16) | The fit check needs | One question, 250-token state |
+|---|---|---|---|
+| [GLiDE-9B](https://huggingface.co/fastino/GLiDE-9B) | 15.9 GB | 17.5 GB: 32 GB Macs and up (8-bit 9.3 GB, 4-bit 4.9 GB: 16 GB Macs) | 0.29 s |
+| [GLiDE-2B](https://huggingface.co/fastino/GLiDE-2B) | 3.8 GB | 4.1 GB: 16 GB Macs and up | 0.05 s |
+| [GLiDE-0.8B](https://huggingface.co/fastino/GLiDE-0.8B) | 1.5 GB | 1.7 GB: 16 GB Macs and up | 0.03 s |
+
+GLiDE-9B peaks at 20.8 GB in bf16 on the default `benchmark` lengths
+(up to 36,000 tokens); its 8-bit copy at 11.9 GB on questions of up to
+40,000 tokens, close to a 16 GB Mac's working set (12.7 GB). Five
+questions take five times as long as one: 16.7 s for five about a
+4,000-token state. The midloop makes the 9B about 1.4 times as slow as
+d3-flash, which has the same backbone. GLiDE-2B answers one question
+about a 15,000-token state in 3.6 s (peak 6.3 GB), GLiDE-0.8B in 2.0 s
+(3.7 GB). `download --bits` and [convert](CLI.md#quantizing-convert)
+write quantized copies, mixed precision included; the readout stays as
+released. Against the release's code on the test set, GLiDE-9B's 8-bit
+copy changed 2 of 278 answers, both near ties, and uniform 4-bit 14, 13
+of them clear ones: prefer 8-bit. `readout` and `lora` fits work as for
+d3, the midloop part of every trained pass ([Training](TRAINING.md)).
+
+The models are under the Fastino Community License: free, but
+production use by a company with more than $10 million in annual
+revenue needs an agreement with Fastino, commercial use shows "Built
+with Fastino GLiDE", and fine-tuned or quantized copies carry the same
+terms (`convert` copies the licence files along). `download` and the
+Studio show this before downloading. mlx-decision's GLiDE prompt was
+written from the releases' documented and observed behaviour, not from
+their code.
+
+On the [accuracy benchmarks](BENCHMARKS.md#accuracy) GLiDE-9B is level
+with elephant-1 on entailment, ahead of Jev (ANLI round 3: 74.2%
+against 70.2%), close to Jev on science questions (OpenBookQA 95.6%)
+and third on sentiment levels (SST-5 60.1%), with well calibrated
+probabilities (calibration error 2.3 to 5.5); it is ahead of d3-flash,
+on the same backbone, on all five. Its model card does not name its
+training data. GLiDE-2B is level with the 9B on answer type and
+offensive tweets (TREC 87.8%, TweetEval Offensive 85.2%) but not on
+entailment (56.2%); it is ahead of d3-nano, d3's 2B, on all but science
+questions. GLiDE-0.8B is not on the benchmarks. Their prompt and token
+ids match the release's code for every question of the test set; in
+bf16 the probabilities are within 0.018 (9B) and 0.039 (2B) of that
+code run in bf16 on the same Mac, with no changed answer. The 0.8B is
+within 0.081, with one changed answer, on a yes/no question where bf16
+rounding moves the two in opposite directions (in float32 they agree).
+mlx-decision answers the test set 3.2 times as fast as the release's
+code with the 9B, 4.8 times with the 2B and 7.1 times with the 0.8B.
 
 ## Base Labs
 

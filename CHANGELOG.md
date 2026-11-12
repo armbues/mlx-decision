@@ -8,13 +8,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The GLiDE family: Fastino's `fastino/GLiDE-9B`, `GLiDE-2B` and
+  `GLiDE-0.8B` (text only, Fastino Community License) through the same
+  API, `run`, `chat`, `server`, `mcp`, `benchmark`, `training` and the
+  Studio, and in the `download` menu after d3, pinned to the commits
+  they were checked at. GLiDE-9B's midloop (two blocks of middle layers
+  run twice in every pass) runs in the Qwen3.5 backbone. 40,000 tokens
+  per question by default, up to 262,144; up to 255 options and score
+  levels. The prompt and token ids match the releases' code on every
+  question of the test set, and in bf16 the probabilities are within
+  0.018 (9B) and 0.039 (2B) of that code run in bf16, with no changed
+  answer (0.8B: 0.081, one changed answer where bf16 rounding moves
+  both sides). mlx-decision answers the test set 3.2 times as fast with
+  the 9B. On the five benchmarks GLiDE-9B scores 74.2% on ANLI round 3,
+  level with elephant-1, and is ahead of d3-flash on all five.
+  `download` and the Studio show the licence's terms before
+  downloading; `convert` and `download --bits` store quantized copies
+  with the licence files (9B: 8-bit changed 2 answers, near ties, of
+  278). `training fit` takes `readout` (the default) and `lora`.
+  GLiDE-0.4B, an encoder, is refused with a message that says so.
+
 ### Fixed
 
 - A pplx or d3 folder whose `decision_config.json` has settings their
   code does not apply (another prompt format, a layer loop, another
   runtime's options) is refused with those settings named, instead of
   being answered with pplx's or d3's prompt. Such releases are on the
-  Hub today (Fastino's GLiDE models, vLLM Semantic Router's d3-turbo).
+  Hub today (vLLM Semantic Router's d3-turbo; Fastino's GLiDE models,
+  which now load as their own family).
 - Every family reads a release's `tokenizer.json` without the
   truncation or padding it may have been saved with. A Laya fine-tune
   that saves a 48-token truncation had every state and question cut to

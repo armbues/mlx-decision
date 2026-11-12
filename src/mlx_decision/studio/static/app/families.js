@@ -6,6 +6,7 @@ const FAMILIES = {
   clef: ["Cf", "#e8730c"],
   pplx: ["px", "#1f8a8a"],
   d3: ["d3", "#5b5bd6"],
+  glide: ["GL", "#8e44c4"],
   baselabs: ["BL", "#8a5a33"],
   h2o: ["H2", "#d4a20b"],
   d1lfm3: ["dL", "#1d5c9e"],

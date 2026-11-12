@@ -57,7 +57,7 @@ Apple M5 Pro (20-core GPU, 64 GB); the runs behind them are in
 
 | Your model | `auto` trains | Takes | Try instead |
 |---|---|---|---|
-| pplx, d3, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout`: each option's readout row | one scoring pass, then seconds | `lora` on d3 and d1 LFM3 when the network has to see something new |
+| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout`: each option's readout row | one scoring pass, then seconds | `lora` on d3, GLiDE and d1 LFM3 when the network has to see something new |
 | Laya, Julia | `finetune`: the whole encoder | minutes | `--head-only` when memory is short |
 | Clef | `head`: the decision head | minutes, and disk for stored states | `calibrate`, often the useful one |
 
@@ -83,7 +83,7 @@ kind. A fine-tuned encoder can need far fewer rows: Laya reached 94.8%
 on TREC from 100. Under 50 rows, or under 10 for an option, the fit
 warns.
 
-**When LoRA pays.** `lora` (d3 and d1 LFM3) adapts the network itself
+**When LoRA pays.** `lora` (d3, GLiDE and d1 LFM3) adapts the network itself
 where a readout fit only retrains the answer step. On images that
 matters: d3-edge on 37 pet breeds went from 86.2% (readout) to 90.2%
 (LoRA). On text, where the network already reads what the answer needs,
@@ -190,7 +190,7 @@ What to expect in general:
   memory.
 - **laya** gains on tasks its pre-training covered less well, such as
   offensive language.
-- **d3 and d1 LFM3** gain most from `lora` where the network has to
+- **d3, GLiDE and d1 LFM3** gain most from `lora` where the network has to
   see something new, such as pet breeds in photos; on text tasks it has
   landed within a point or two of the readout fit, at many times its
   time.
@@ -614,7 +614,7 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
 | Family | `auto` | What is trained | Written to the fitted folder | Also available |
 |---|---|---|---|---|
 | Clef | `head` | the decision head on top of the frozen backbone | the head (clef-flash: 244 MB) | `calibrate` |
-| pplx, d3, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout` | each option's readout row and a bias, on the frozen network | rows and biases (kilobytes) | `calibrate`; `lora` for d3 and d1 LFM3 |
+| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout` | each option's readout row and a bias, on the frozen network | rows and biases (kilobytes) | `calibrate`; `lora` for d3, GLiDE and d1 LFM3 |
 | Laya, Julia | `finetune` | the whole encoder and the marker head (`--head-only`: the head alone) | the encoder and head (Julia 0.3 GB, laya 0.8 GB) | `calibrate` |
 
 - **`calibrate`** (every family): one temperature per question, and one
@@ -623,9 +623,9 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
   It is fitted to the model's probabilities by minimum log loss, in under
   a second after one scoring pass. Accuracy changes only through the
   biases. The probabilities then match how often the model is right.
-- **`readout`** (pplx, d3, Base Labs, H2O-Lightning, d1 LFM3, d1): these models read an
+- **`readout`** (pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1): these models read an
   answer from the last hidden state through one row per option (of the
-  language model's output layer, or pplx's and d3's own readout). The fit
+  language model's output layer, or pplx's, d3's and GLiDE's own readout). The fit
   trains those rows plus a bias per
   option, starting from the release's rows. The hidden states are
   computed once per example and kept. The learning rate (1e-5, 1e-4,
@@ -644,7 +644,7 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
   in bf16 with float32 master weights and moments, and activations are
   recomputed per layer (gradient checkpointing). The fitted weights are
   stored in bf16.
-- **`lora`** (d3, d1 LFM3; never `auto`'s pick): adapts the network
+- **`lora`** (d3, GLiDE, d1 LFM3; never `auto`'s pick): adapts the network
   itself. Small low-rank adapters (LoRA) go on the MLP projections of
   every decoder layer, and train together with each question's readout
   rows and option biases (starting from the release's rows, or from a
@@ -763,7 +763,7 @@ whose working set holds it:
 | laya-multilingual | about 10.2 GB (`--head-only` 1 GB) | 16 GB (at the edge) |
 | Julia-1 | 4.8 GB (`--head-only` 0.4 GB) | 16 GB |
 
-The clef-flash 4-bit, the pplx and the d3 fits have not been measured. Clef 27B
+The clef-flash 4-bit, the pplx, the d3 and the GLiDE fits have not been measured. Clef 27B
 takes the same kinds as clef-flash; on its 8-bit copy the head needs
 about 36 GB (a 64 GB Mac), also unmeasured.
 
