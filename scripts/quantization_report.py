@@ -23,7 +23,10 @@ tests/parity/baselabs/reference-bf16.json`` (elephant-1; joey-1's is
 ``reference-joey-bf16.json``; a ``--images`` fixture runs the image
 requests instead, cached as ``<model>-images.json``: the text parity set and the
 Base Labs set at the release's 32,768-token limit; what the wire format
-refuses left out).
+refuses left out). GLiDE: ``--reference
+tests/parity/glide/reference-9b-bf16.json`` (or ``-0.8b``, ``-2b``; the text
+parity set, the marker set and GLiDE's own; what the release refuses left out,
+and the request with null instructions, which the release renders otherwise).
 """
 
 import argparse
@@ -39,7 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PARITY = ROOT / "tests" / "parity"
 MARGIN = 0.04
-# The request files of each parity set: Clef's, H2O-Lightning's and d3's.
+# The request files of each parity set: Clef's, H2O-Lightning's, d3's, ...
 SETS = {
     "clef": ["requests.json"],
     "h2o": ["requests.json", "marker/requests.json", "h2o/requests.json"],
@@ -47,7 +50,12 @@ SETS = {
     "baselabs": ["requests.json", "baselabs/requests.json"],
     # Base Labs' image requests: the parity set's and its own (images in states).
     "baselabs-images": ["requests.json", "baselabs/image-requests.json"],
+    # GLiDE reads text only: the parity set's image requests left out.
+    "glide": ["requests.json", "marker/requests.json", "glide/requests.json"],
 }
+# GLiDE's request with explicit null instructions: the release renders it
+# otherwise than a missing value, as we do (so it is not compared).
+GLIDE_NULL_INSTRUCTIONS = "glide_instructions_null"
 
 
 def cases_for(kind: str) -> list[dict]:
@@ -56,7 +64,7 @@ def cases_for(kind: str) -> list[dict]:
     cases = []
     for name in SETS[kind]:
         found = json.loads((PARITY / name).read_text())
-        if name == "requests.json" and kind == "baselabs":
+        if name == "requests.json" and kind in ("baselabs", "glide"):
             found = [c for c in found if not c.get("images")]
         elif name == "requests.json" and kind == "baselabs-images":
             found = [c for c in found if c.get("images")]
@@ -131,6 +139,34 @@ def d3_reference(fixture: dict) -> dict:
             }
             for question_id, result in entry.items()
             if "refused" not in result
+        ]
+        if questions:
+            reference[case_id] = {"questions": questions}
+    return reference
+
+
+def glide_reference(fixture: dict) -> dict:
+    """GLiDE's reference in the shape of Clef's: each question's option ids
+    and probabilities (a noul's in the release's order, true then false);
+    refused requests and questions, and the null-instructions request, left out."""
+    from mlx_decision.models.glide.prompt import options
+    from mlx_decision.types import parse_request
+
+    cases = {case["id"]: case for case in cases_for("glide")}
+    reference = {}
+    for case_id, entry in fixture["results"].items():
+        if "refused" in entry or case_id == GLIDE_NULL_INSTRUCTIONS:
+            continue
+        case = cases[case_id]
+        request = parse_request({"state": case["state"], "questions": case["questions"]})
+        questions = [
+            {
+                "id": question_id,
+                "option_ids": options(request.questions[question_id])[0],
+                "probabilities": result["probabilities"],
+            }
+            for question_id, result in entry.items()
+            if "probabilities" in result
         ]
         if questions:
             reference[case_id] = {"questions": questions}
@@ -236,9 +272,9 @@ def run_model(model: str, out: Path, kind: str = "clef") -> None:
         bodies = {c["id"]: with_data_urls(c) for c in cases}
     if kind == "clef":
         requests = {case_id: parse_request(body) for case_id, body in bodies.items()}
-    elif kind in ("d3", "baselabs", "baselabs-images"):
+    elif kind in ("d3", "glide", "baselabs", "baselabs-images"):
         # What the model refuses (over its limit), left out.
-        check = parse_request if kind == "d3" else loaded.check
+        check = parse_request if kind in ("d3", "glide") else loaded.check
         requests = {}
         for case_id, body in bodies.items():
             try:
@@ -355,6 +391,8 @@ def main() -> None:
     fixture = json.loads(args.reference.read_text())
     repo_id = fixture.get("meta", {}).get("repo_id", "")
     kind = {"h2oai/h2o-lightning-4b": "h2o"}.get(repo_id, "d3" if "/d3" in repo_id else "clef")
+    if repo_id.startswith("fastino/"):
+        kind = "glide"
     if "elephant" in fixture.get("meta", {}).get("releases", {}):
         kind = "baselabs"
         if "collect_mm" in fixture["meta"].get("scoring", ""):
@@ -363,6 +401,8 @@ def main() -> None:
         fixture = {"results": h2o_reference(fixture)}
     elif kind == "d3":
         fixture = {"results": d3_reference(fixture)}
+    elif kind == "glide":
+        fixture = {"results": glide_reference(fixture)}
     elif kind in ("baselabs", "baselabs-images"):
         fixture = {"results": baselabs_reference(fixture, kind)}
     if (
