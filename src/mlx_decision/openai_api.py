@@ -1,15 +1,17 @@
 """The OpenAI API's structured output, answered by a decision model.
 
-``POST /v1/chat/completions`` takes a schema (``response_format``'s
-``json_schema``, or the parameters of a function the request forces) and
-answers it whole: the schema reader turns its fields into questions, the
-messages become the state (and the task text), and the answers come back as
-the JSON object the schema describes. Anything a decision model cannot
-answer is refused with a 400 naming the field, before any model work.
+``POST /v1/chat/completions`` and ``POST /v1/responses`` take a schema
+(``response_format``'s ``json_schema`` or ``text.format``, or the parameters
+of a function the request forces) and answer it whole: the schema reader
+turns its fields into questions, the messages become the state (and the task
+text), and the answers come back as the JSON object the schema describes.
+Anything a decision model cannot answer is refused with a 400 naming the
+field, before any model work.
 """
 
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -25,8 +27,8 @@ from .gpu import Busy, Gpu
 from .images import check_data_urls
 from .memory import ModelTooLargeError
 from .pool import ModelPool
-from .schema import SchemaQuestions, at, read_schema
-from .types import Question
+from .schema import SchemaField, SchemaQuestions, at, read_schema, top_option
+from .types import Answer, NoulAnswer, Question
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +44,21 @@ OWNER = "mlx-decision"
 TASK_ROLES = ("system", "developer")
 CONVERSATION_ROLES = ("user", "assistant")
 NO_SCHEMA = (
-    "a decision model answers a JSON schema: give response_format a json_schema, or "
-    "force a function call with tool_choice"
+    "a decision model answers a JSON schema: give {} a json_schema, or force a function "
+    "call with tool_choice"
 )
+# The most alternatives a logprob piece lists (the OpenAI API's limit).
+MAX_TOP_LOGPROBS = 20
+# The log probability given for a probability of zero (the OpenAI API's floor).
+LOGPROB_FLOOR = -9999.0
+# What a Responses request names in include to get the output text's logprobs.
+INCLUDE_LOGPROBS = "message.output_text.logprobs"
+# Responses API fields that need state this server does not keep.
+STORED = {
+    "previous_response_id": "earlier responses are not stored here; send the conversation in input",
+    "conversation": "conversations are not stored here; send the conversation in input",
+    "prompt": "stored prompts are not served here; send the instructions and input",
+}
 
 
 @dataclass
@@ -63,6 +77,7 @@ class Translated:
     them, and what is needed to answer in OpenAI's shape and to name a field."""
 
     body: dict[str, Any]
+    request: Mapping[str, Any]
     read: SchemaQuestions
     schema: Any
     schema_param: str
@@ -113,9 +128,31 @@ def read_chat(body: Any) -> Translated:
     _refuse_common(body)
     if body.get("stream"):
         raise DecisionError("streaming is not supported yet", param="stream")
+    if body.get("logprobs") not in (None, True, False):
+        raise DecisionError("logprobs must be true or false", param="logprobs")
     schema, schema_param, function = _chat_schema(body)
     conversation = _chat_messages(body.get("messages"))
     return _translate(body, schema, schema_param, function, conversation, "messages")
+
+
+def read_responses(body: Any) -> Translated:
+    """Read a Responses API request; raises ``DecisionError`` naming the field."""
+    if not isinstance(body, Mapping):
+        raise DecisionError("the request body must be a JSON object")
+    _refuse_common(body)
+    for key, message in STORED.items():
+        if body.get(key) is not None:
+            raise DecisionError(message, param=key)
+    if body.get("stream"):
+        raise DecisionError("streaming is not supported yet", param="stream")
+    include = body.get("include")
+    if include is not None and (
+        not isinstance(include, list) or not all(isinstance(item, str) for item in include)
+    ):
+        raise DecisionError("include must be a list of strings", param="include")
+    schema, schema_param, function = _responses_schema(body)
+    conversation = _responses_input(body.get("instructions"), body.get("input"))
+    return _translate(body, schema, schema_param, function, conversation, "input")
 
 
 def _refuse_common(body: Mapping[str, Any]) -> None:
@@ -128,6 +165,14 @@ def _refuse_common(body: Mapping[str, Any]) -> None:
     placement = body.get(PLACEMENT_FIELD, DEFAULT_PLACEMENT)
     if placement not in PLACEMENTS:
         raise DecisionError(f"expected one of {', '.join(PLACEMENTS)}", param=PLACEMENT_FIELD)
+    top = body.get("top_logprobs")
+    if top is not None and (
+        not isinstance(top, int) or isinstance(top, bool) or not 0 <= top <= MAX_TOP_LOGPROBS
+    ):
+        raise DecisionError(
+            f"top_logprobs must be a whole number from 0 to {MAX_TOP_LOGPROBS}",
+            param="top_logprobs",
+        )
 
 
 def _chat_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
@@ -167,7 +212,39 @@ def _chat_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
     if forced is not None:
         index, name, parameters = forced
         return parameters, f"tools.{index}.function.parameters", name
-    raise DecisionError(NO_SCHEMA, param="response_format")
+    raise DecisionError(NO_SCHEMA.format("response_format"), param="response_format")
+
+
+def _responses_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
+    """As ``_chat_schema``, for the Responses API (``text.format``, flat tools)."""
+    tools = _function_tools(body.get("tools"), "tools", lambda tool: tool)
+    forced = _forced_tool(body.get("tool_choice"), tools, nested=False)
+    text = body.get("text")
+    if text is not None and not isinstance(text, Mapping):
+        raise DecisionError("text must be an object", param="text")
+    form = (text or {}).get("format")
+    from_format = None
+    if form is not None:
+        if not isinstance(form, Mapping):
+            raise DecisionError("format must be an object", param="text.format")
+        kind = form.get("type")
+        if kind == "json_schema":
+            if "schema" not in form:
+                raise DecisionError("the format has no schema", param="text.format.schema")
+            from_format = form["schema"]
+        elif kind not in ("text", "json_object"):
+            raise DecisionError(f"unknown text format type {kind!r}", param="text.format.type")
+    if from_format is not None and forced is not None:
+        raise DecisionError(
+            "a schema in both text.format and a forced function call: send one",
+            param="tool_choice",
+        )
+    if from_format is not None:
+        return from_format, "text.format.schema", None
+    if forced is not None:
+        index, name, parameters = forced
+        return parameters, f"tools.{index}.parameters", name
+    raise DecisionError(NO_SCHEMA.format("text.format"), param="text.format")
 
 
 def _function_tools(
@@ -228,27 +305,59 @@ def _chat_messages(messages: Any) -> Conversation:
         raise DecisionError("messages must be a non-empty list", param="messages")
     conversation = Conversation()
     for index, message in enumerate(messages):
-        where = f"messages.{index}"
-        if not isinstance(message, Mapping):
-            raise DecisionError("a message must be an object", param=where)
-        role = message.get("role")
-        if role in ("tool", "function"):
+        _message(message, f"messages.{index}", conversation)
+    return conversation
+
+
+def _responses_input(instructions: Any, items: Any) -> Conversation:
+    """``instructions`` (as a system message) and ``input``: a string (one user
+    message) or a list of message items."""
+    conversation = Conversation()
+    if instructions is not None:
+        if not isinstance(instructions, str):
+            raise DecisionError("instructions must be a string", param="instructions")
+        if instructions:
+            conversation.messages.append({"role": "system", "content": instructions})
+    if items is None or isinstance(items, str):
+        if items:
+            conversation.messages.append({"role": "user", "content": items})
+        return conversation
+    if not isinstance(items, list):
+        raise DecisionError("input must be a string or a list of items", param="input")
+    for index, item in enumerate(items):
+        where = f"input.{index}"
+        kind = item.get("type", "message") if isinstance(item, Mapping) else "message"
+        if kind != "message":
             raise DecisionError(
-                f"{role} messages (tool results) are not answered: a decision model makes "
-                "no tool calls",
+                f"{kind!r} items are not answered: a decision model reads messages and "
+                "makes no tool calls",
                 param=where,
             )
-        if role not in (*TASK_ROLES, *CONVERSATION_ROLES):
-            raise DecisionError(f"unknown role {role!r}", param=f"{where}.role")
-        for key in ("tool_calls", "function_call"):
-            if message.get(key):
-                raise DecisionError(
-                    "assistant tool calls are not answered: a decision model makes no tool calls",
-                    param=f"{where}.{key}",
-                )
-        text = _content(message.get("content"), f"{where}.content", conversation)
-        conversation.messages.append({"role": role, "content": text})
+        _message(item, where, conversation)
     return conversation
+
+
+def _message(message: Any, where: str, conversation: Conversation) -> None:
+    """One message: its role and text to ``conversation``, its images too."""
+    if not isinstance(message, Mapping):
+        raise DecisionError("a message must be an object", param=where)
+    role = message.get("role")
+    if role in ("tool", "function"):
+        raise DecisionError(
+            f"{role} messages (tool results) are not answered: a decision model makes "
+            "no tool calls",
+            param=where,
+        )
+    if role not in (*TASK_ROLES, *CONVERSATION_ROLES):
+        raise DecisionError(f"unknown role {role!r}", param=f"{where}.role")
+    for key in ("tool_calls", "function_call"):
+        if message.get(key):
+            raise DecisionError(
+                "assistant tool calls are not answered: a decision model makes no tool calls",
+                param=f"{where}.{key}",
+            )
+    text = _content(message.get("content"), f"{where}.content", conversation)
+    conversation.messages.append({"role": role, "content": text})
 
 
 def _content(content: Any, where: str, conversation: Conversation) -> str:
@@ -264,7 +373,7 @@ def _content(content: Any, where: str, conversation: Conversation) -> str:
     for index, part in enumerate(content):
         part_param = f"{where}.{index}"
         kind = part.get("type") if isinstance(part, Mapping) else None
-        if kind in ("text", "input_text"):
+        if kind in ("text", "input_text", "output_text"):
             text = part.get("text")
             if not isinstance(text, str):
                 raise DecisionError("a text part needs its text", param=f"{part_param}.text")
@@ -274,7 +383,10 @@ def _content(content: Any, where: str, conversation: Conversation) -> str:
             if isinstance(url, Mapping):  # Chat: {"url": ...}; Responses: the URL itself
                 url = url.get("url")
             if not isinstance(url, str):
-                raise DecisionError("an image part needs its URL", param=part_param)
+                raise DecisionError(
+                    "an image part needs its URL (a data URL; file ids are not served)",
+                    param=part_param,
+                )
             conversation.images.append(url)
             conversation.image_params.append(part_param)
         else:
@@ -315,7 +427,7 @@ def _translate(
     if conversation.images:
         request["images"] = list(conversation.images)
     translated = Translated(
-        request, read, schema, schema_param, function, conversation, messages_param
+        request, body, read, schema, schema_param, function, conversation, messages_param
     )
     try:
         check_data_urls(request)
@@ -353,8 +465,74 @@ def _question(question: Question, task_text: str | None) -> dict[str, Any]:
 
 
 def _arguments(translated: Translated, result) -> str:
-    built = translated.read.build(result.answers)
-    return json.dumps(built, ensure_ascii=False, separators=(",", ":"))
+    return _compact(translated.read.build(result.answers))
+
+
+def logprob_pieces(translated: Translated, result, top: int) -> list[dict[str, Any]]:
+    """The answer text as logprob pieces that concatenate to it: each answered
+    value one piece with the log of its probability and up to ``top`` of the
+    field's options by probability, the JSON around the values pieces with log
+    probability 0."""
+    pieces: list[dict[str, Any]] = []
+    around: list[str] = []
+
+    def flush() -> None:
+        if around:
+            pieces.append(_piece("".join(around), 0.0))
+            around.clear()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, SchemaField):
+            if node.kind == "const":
+                around.append(_compact(node.value))
+                return
+            flush()
+            pieces.append(_value_piece(node, result.answers[node.key], top))
+            return
+        around.append("{")
+        for index, (name, child) in enumerate(node.items()):
+            around.append(("," if index else "") + _compact(name) + ":")
+            walk(child)
+        around.append("}")
+
+    walk(translated.read.shape())
+    flush()
+    return pieces
+
+
+def _value_piece(item: SchemaField, answer: Answer, top: int) -> dict[str, Any]:
+    if isinstance(answer, NoulAnswer):
+        probabilities = {"true": answer.noul, "false": 1 - answer.noul}
+    else:
+        probabilities = answer.probabilities
+    chosen = top_option(answer)
+    # By probability; on a tie in the field's own order (the top answer first).
+    ranked = sorted(item.options, key=lambda option: -probabilities[option])
+    alternatives = [
+        _alternative(_compact(item.options[option]), _log(probabilities[option]))
+        for option in ranked[:top]
+    ]
+    return _piece(_compact(item.options[chosen]), _log(probabilities[chosen]), alternatives)
+
+
+def _piece(token: str, logprob: float, alternatives: list | None = None) -> dict[str, Any]:
+    return {**_alternative(token, logprob), "top_logprobs": alternatives or []}
+
+
+def _alternative(token: str, logprob: float) -> dict[str, Any]:
+    return {"token": token, "logprob": logprob, "bytes": list(token.encode("utf-8"))}
+
+
+def _log(probability: float) -> float:
+    return math.log(probability) if probability > 0 else LOGPROB_FLOOR
+
+
+def _compact(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _top(request: Mapping[str, Any]) -> int:
+    return request.get("top_logprobs") or 0
 
 
 def chat_response(translated: Translated, model: str, result) -> dict[str, Any]:
@@ -373,14 +551,81 @@ def chat_response(translated: Translated, model: str, result) -> dict[str, Any]:
             }
         ]
         finish = "tool_calls"
+    logprobs = None
+    if translated.request.get("logprobs") and translated.function is None:
+        pieces = logprob_pieces(translated, result, _top(translated.request))
+        logprobs = {"content": pieces, "refusal": None}
     tokens = result.usage.input_tokens
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
         "created": int(time.time()),
         "model": model,
-        "choices": [{"index": 0, "message": message, "logprobs": None, "finish_reason": finish}],
+        "choices": [
+            {"index": 0, "message": message, "logprobs": logprobs, "finish_reason": finish}
+        ],
         "usage": {"prompt_tokens": tokens, "completion_tokens": 0, "total_tokens": tokens},
+        "decision": result.to_wire(),
+    }
+
+
+def responses_response(translated: Translated, model: str, result) -> dict[str, Any]:
+    """A ``response`` holding the answers as one output item: a message with an
+    ``output_text`` part, or a ``function_call`` (plus ``decision``). The
+    request's settings are echoed as the OpenAI API does."""
+    text = _arguments(translated, result)
+    request = translated.request
+    if translated.function is None:
+        logprobs = []
+        if INCLUDE_LOGPROBS in (request.get("include") or ()):
+            logprobs = logprob_pieces(translated, result, _top(request))
+        item = {
+            "type": "message",
+            "id": f"msg_{uuid.uuid4().hex}",
+            "status": "completed",
+            "role": "assistant",
+            "content": [
+                {"type": "output_text", "text": text, "annotations": [], "logprobs": logprobs}
+            ],
+        }
+    else:
+        item = {
+            "type": "function_call",
+            "id": f"fc_{uuid.uuid4().hex}",
+            "call_id": f"call_{uuid.uuid4().hex[:24]}",
+            "name": translated.function,
+            "arguments": text,
+            "status": "completed",
+        }
+    tokens = result.usage.input_tokens
+    return {
+        "id": f"resp_{uuid.uuid4().hex}",
+        "object": "response",
+        "created_at": int(time.time()),
+        "status": "completed",
+        "background": False,
+        "error": None,
+        "incomplete_details": None,
+        "instructions": request.get("instructions"),
+        "max_output_tokens": request.get("max_output_tokens"),
+        "metadata": request.get("metadata") or {},
+        "model": model,
+        "output": [item],
+        "parallel_tool_calls": request.get("parallel_tool_calls", True),
+        "previous_response_id": None,
+        "store": False,
+        "temperature": request.get("temperature"),
+        "text": request.get("text") or {"format": {"type": "text"}},
+        "tool_choice": request.get("tool_choice", "auto"),
+        "tools": request.get("tools") or [],
+        "top_p": request.get("top_p"),
+        "usage": {
+            "input_tokens": tokens,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens": 0,
+            "output_tokens_details": {"reasoning_tokens": 0},
+            "total_tokens": tokens,
+        },
         "decision": result.to_wire(),
     }
 
@@ -398,7 +643,8 @@ def add_openai_routes(
     max_body_bytes: int,
     on_answer: Callable | None,
 ) -> None:
-    """Add ``POST /v1/chat/completions`` and ``GET /v1/models/{id}`` to ``api``
+    """Add ``POST /v1/chat/completions``, ``POST /v1/responses`` and
+    ``GET /v1/models/{id}`` to ``api``
     (the Jev API's router: the same key, guards and GPU queue)."""
     from .server import TRUNCATED_HEADER, answer, busy_response, error_response, read_json
 
@@ -449,6 +695,10 @@ def add_openai_routes(
     @api.post("/chat/completions")
     async def chat_completions(request: Request):
         return await respond(request, read_chat, chat_response)
+
+    @api.post("/responses")
+    async def responses(request: Request):
+        return await respond(request, read_responses, responses_response)
 
     @api.get("/models/{model_id:path}")
     async def model(model_id: str):

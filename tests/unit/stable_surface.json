@@ -1573,6 +1573,9 @@
   "/v1/models/{model_id}": {
    "GET": true
   },
+  "/v1/responses": {
+   "POST": true
+  },
   "/v1/systemone": {
    "POST": true
   }

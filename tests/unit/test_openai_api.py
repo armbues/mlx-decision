@@ -1,4 +1,5 @@
-"""The OpenAI API's Chat Completions, through the OpenAI SDK and the fake backend."""
+"""The OpenAI API's Chat Completions and Responses, through the OpenAI SDK and
+the fake backend."""
 
 import enum
 import json
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 from fake_backend import FakeBackend, write_model
 from mlx_decision import DecisionModel
 from mlx_decision.gpu import Gpu
-from mlx_decision.openai_api import PLACEMENT_FIELD, read_chat
+from mlx_decision.openai_api import PLACEMENT_FIELD, read_chat, read_responses
 from mlx_decision.pool import ModelPool, discover
 from mlx_decision.server import TRUNCATED_HEADER, add_jev_api, create_app, gpu_lifespan
 
@@ -458,3 +459,343 @@ def test_a_tiny_model_answers_through_the_sdk(tmp_path):
         severity = decision["answers"]["severity"]["probabilities"]
         assert parsed.severity == 1 + int(max(severity, key=severity.__getitem__))
         assert parsed.urgent == (decision["answers"]["urgent"]["noul"] >= 0.5)
+        response = sdk.responses.parse(
+            model="tiny-clef",
+            instructions=MESSAGES[0]["content"],
+            input=MESSAGES[1]["content"],
+            text_format=Ticket,
+        )
+        assert response.output_parsed == parsed
+        assert response.model_extra["decision"]["answers"] == decision["answers"]
+
+
+# -- the Responses API ----------------------------------------------------------
+
+
+def responses_body(schema, **extra) -> dict:
+    return {
+        "model": "gpt-4o",
+        "instructions": "You triage support tickets.",
+        "input": "Stripe is down",
+        "text": {"format": {"type": "json_schema", "name": "x", "schema": schema}},
+        **extra,
+    }
+
+
+def responses_tool_body(schema, **extra) -> dict:
+    return {
+        "model": "gpt-4o",
+        "input": "Stripe is down",
+        "tools": [{"type": "function", "name": "triage", "parameters": schema}],
+        "tool_choice": {"type": "function", "name": "triage"},
+        **extra,
+    }
+
+
+def test_responses_parse_by_text_format(client, sdk):
+    response = sdk.responses.parse(
+        model="gpt-4o",
+        instructions="You triage support tickets.",
+        input="Stripe is down",
+        text_format=Ticket,
+    )
+    assert response.output_parsed == EXPECTED
+    assert response.status == "completed"
+    assert response.model == "fake"
+    assert response.id.startswith("resp_")
+    (item,) = response.output
+    assert item.type == "message" and item.role == "assistant"
+    assert response.usage.input_tokens == response.usage.total_tokens > 0
+    assert response.usage.output_tokens == 0
+    body = responses_body(openai.lib._pydantic.to_strict_json_schema(Ticket))
+    assert response.model_extra["decision"] == systemone_of(client, read_responses(body))
+
+
+def systemone_of(client, translated) -> dict:
+    return client.post("/v1/systemone", json=translated.body).json()
+
+
+@pytest.mark.parametrize(
+    "tool", [openai.pydantic_responses_function_tool, openai.pydantic_function_tool]
+)
+def test_responses_parse_by_forced_function(sdk, tool):
+    response = sdk.responses.parse(
+        model="gpt-4o",
+        input=[{"role": "user", "content": "Stripe is down"}],
+        tools=[tool(Ticket)],
+        tool_choice={"type": "function", "name": "Ticket"},
+    )
+    (call,) = response.output
+    assert call.type == "function_call"
+    assert call.name == "Ticket" and call.call_id.startswith("call_")
+    assert call.parsed_arguments == EXPECTED
+
+
+def test_responses_required_with_one_tool(client):
+    body = responses_tool_body(Ticket.model_json_schema(), tool_choice="required")
+    response = client.post("/v1/responses", json=body).json()
+    (call,) = response["output"]
+    assert json.loads(call["arguments"]) == EXPECTED.model_dump(mode="json")
+    assert response["tool_choice"] == "required"  # the request's settings echoed
+
+
+def test_responses_answers_equal_systemone(client):
+    body = responses_body(Ticket.model_json_schema())
+    response = client.post("/v1/responses", json=body).json()
+    assert response["decision"] == systemone_of(client, read_responses(body))
+    text = response["output"][0]["content"][0]["text"]
+    assert json.loads(text) == EXPECTED.model_dump(mode="json")
+
+
+def test_responses_input_items():
+    items = [
+        {"role": "developer", "content": "Be careful."},
+        {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "Is this broken?"},
+            {"type": "input_image", "image_url": PNG, "detail": "auto"},
+        ]},
+        {"role": "assistant", "content": [{"type": "output_text", "text": "Which page?"}]},
+        {"role": "user", "content": "The login"},
+    ]  # fmt: skip
+    body = responses_body(FLAG, input=items)
+    request = read_responses(body).body
+    assert request["state"] == [
+        {"role": "user", "content": "Is this broken?"},
+        {"role": "assistant", "content": "Which page?"},
+        {"role": "user", "content": "The login"},
+    ]
+    assert request["images"] == [PNG]
+    assert (
+        request["questions"]["ok"]["instructions"] == "You triage support tickets.\n\nBe careful."
+    )
+    # The state placement: instructions are a system message in the state.
+    request = read_responses({**body, PLACEMENT_FIELD: "state"}).body
+    assert request["state"][0] == {"role": "system", "content": "You triage support tickets."}
+    assert len(request["state"]) == 5
+    assert "instructions" not in request["questions"]["ok"]
+    # A string input is the state as it is.
+    assert read_responses(responses_body(FLAG)).body["state"] == "Stripe is down"
+
+
+@pytest.mark.parametrize(
+    ("body", "param", "words"),
+    [
+        (responses_body(FREE), "text.format.schema.properties.note", "free text"),
+        (responses_tool_body(FREE), "tools.0.parameters.properties.note", "free text"),
+        ({"input": "x"}, "text.format", "JSON schema"),
+        ({"input": "x", "text": {"format": {"type": "json_object"}}}, "text.format", ""),
+        ({"input": "x", "text": {"format": {"type": "yaml"}}}, "text.format.type", ""),
+        ({"input": "x", "text": {"format": {"type": "json_schema"}}}, "text.format.schema", ""),
+        ({"input": "x", "text": "json"}, "text", ""),
+        (responses_tool_body(FLAG, tool_choice="auto"), "text.format", "JSON schema"),
+        (responses_tool_body(FLAG, text=responses_body(FLAG)["text"]), "tool_choice", "both"),
+        (
+            responses_tool_body(FLAG, tool_choice={"type": "function", "name": "other"}),
+            "tool_choice.name",
+            "'other'",
+        ),
+        (
+            responses_tool_body(FLAG, tool_choice={"type": "file_search"}),
+            "tool_choice",
+            "",
+        ),
+        (
+            responses_tool_body(FLAG, tools=[{"type": "web_search"}]),
+            "tools.0.type",
+            "function tools",
+        ),
+        (responses_body(FLAG, previous_response_id="resp_1"), "previous_response_id", "stored"),
+        (responses_body(FLAG, conversation="conv_1"), "conversation", "stored"),
+        (responses_body(FLAG, prompt={"id": "pmpt_1"}), "prompt", "stored"),
+        (responses_body(FLAG, stream=True), "stream", "not supported yet"),
+        (responses_body(FLAG, instructions=["a"]), "instructions", "string"),
+        (responses_body(FLAG, input={"role": "user"}), "input", ""),
+        (
+            responses_body(
+                FLAG,
+                input=[
+                    {"role": "user", "content": "x"},
+                    {"type": "function_call_output", "call_id": "c", "output": "{}"},
+                ],
+            ),
+            "input.1",
+            "'function_call_output' items",
+        ),
+        (
+            responses_body(FLAG, input=[{"role": "user", "content": [{"type": "input_file"}]}]),
+            "input.0.content.0",
+            "'input_file' parts",
+        ),
+        (
+            responses_body(
+                FLAG,
+                input=[{"role": "user", "content": [{"type": "input_image", "file_id": "file-1"}]}],
+            ),
+            "input.0.content.0",
+            "file ids",
+        ),
+        (
+            responses_body(
+                FLAG,
+                input=[
+                    {
+                        "role": "user",
+                        "content": [{"type": "input_image", "image_url": "https://x.org/a.png"}],
+                    }
+                ],
+            ),
+            "input.0.content.0",
+            "data URL",
+        ),
+    ],
+)
+def test_responses_refusals_name_the_field(client, body, param, words):
+    response = client.post("/v1/responses", json=body)
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["param"] == param
+    assert words in error["message"]
+
+
+def test_responses_model_refusal_names_the_part(client):
+    items = [{"role": "user", "content": [{"type": "input_image", "image_url": PNG}]}]
+    response = client.post("/v1/responses", json=responses_body(FLAG, input=items))
+    assert response.status_code == 400
+    assert response.json()["error"]["param"] == "input.0.content.0"
+
+
+def test_the_sdk_reads_a_responses_refusal(sdk):
+    class Note(BaseModel):
+        text: str
+
+    with pytest.raises(openai.BadRequestError) as caught:
+        sdk.responses.parse(model="gpt-4o", input="x", text_format=Note)
+    assert caught.value.param == "text.format.schema.properties.text"
+
+
+# -- logprobs -------------------------------------------------------------------
+
+MIXED = {
+    "type": "object",
+    "properties": {
+        "kind": {"const": "ticket"},
+        "team": {"enum": ["billing", "tech", "café"]},
+        "meta": {
+            "type": "object",
+            "properties": {
+                "urgent": {"type": "boolean"},
+                "severity": {"type": "integer", "minimum": 1, "maximum": 3},
+            },
+        },
+    },
+}
+# Not in the options' order, a tie and a zero.
+FIXED = {
+    "team": {"billing": 0.2, "tech": 0.0, "café": 0.8},
+    "meta.urgent": {"true": 0.3, "false": 0.7},
+    "meta.severity": {"0": 0.4, "1": 0.4, "2": 0.2},
+}
+
+
+@pytest.fixture
+def fixed_client(tmp_path):
+    with TestClient(create_app(pool_of(tmp_path, fixed=FIXED))) as client:
+        yield client
+
+
+def chat_logprobs(client, top=None, **extra):
+    body = schema_body(MIXED, logprobs=True, **extra)
+    if top is not None:
+        body["top_logprobs"] = top
+    response = client.post("/v1/chat/completions", json=body).json()
+    choice = response["choices"][0]
+    return choice["message"]["content"], choice["logprobs"]["content"], response["decision"]
+
+
+def test_logprob_pieces_concatenate_to_the_content(fixed_client):
+    content, pieces, _ = chat_logprobs(fixed_client)
+    assert content == '{"kind":"ticket","team":"café","meta":{"urgent":false,"severity":1}}'
+    assert "".join(piece["token"] for piece in pieces) == content
+    assert [piece["token"] for piece in pieces] == [
+        '{"kind":"ticket","team":', '"café"', ',"meta":{"urgent":', "false",
+        ',"severity":', "1", "}}",
+    ]  # fmt: skip
+    for piece in pieces:
+        assert piece["bytes"] == list(piece["token"].encode("utf-8"))
+    for piece in pieces[::2]:  # the JSON around the values
+        assert piece["logprob"] == 0.0 and piece["top_logprobs"] == []
+
+
+def test_logprobs_are_the_answers_probabilities(fixed_client):
+    import math
+
+    _, pieces, decision = chat_logprobs(fixed_client, top=20)
+    team, urgent, severity = pieces[1], pieces[3], pieces[5]
+    answers = decision["answers"]
+    assert math.exp(team["logprob"]) == pytest.approx(answers["team"]["probabilities"]["café"])
+    assert math.exp(urgent["logprob"]) == pytest.approx(1 - answers["meta.urgent"]["noul"])
+    # A tie goes to the lower level, first among the alternatives too.
+    assert math.exp(severity["logprob"]) == pytest.approx(0.4)
+    assert [alt["token"] for alt in severity["top_logprobs"]] == ["1", "2", "3"]
+    assert [alt["token"] for alt in team["top_logprobs"]] == ['"café"', '"billing"', '"tech"']
+    assert team["top_logprobs"][-1]["logprob"] == -9999.0  # a probability of zero
+    assert [alt["token"] for alt in urgent["top_logprobs"]] == ["false", "true"]
+    for piece in (team, urgent, severity):
+        assert piece["top_logprobs"][0]["logprob"] == piece["logprob"]
+
+
+@pytest.mark.parametrize(("top", "count"), [(None, 0), (0, 0), (1, 1), (2, 2), (20, 3)])
+def test_top_logprobs_count(fixed_client, top, count):
+    _, pieces, _ = chat_logprobs(fixed_client, top=top)
+    assert len(pieces[1]["top_logprobs"]) == count
+
+
+def test_no_logprobs_unless_asked_nor_for_a_function(client):
+    response = client.post("/v1/chat/completions", json=schema_body(FLAG)).json()
+    assert response["choices"][0]["logprobs"] is None
+    response = client.post("/v1/chat/completions", json=tool_body(FLAG, logprobs=True)).json()
+    assert response["choices"][0]["logprobs"] is None
+    response = client.post("/v1/responses", json=responses_body(FLAG)).json()
+    assert response["output"][0]["content"][0]["logprobs"] == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "param"),
+    [
+        ({"logprobs": True, "top_logprobs": 21}, "top_logprobs"),
+        ({"logprobs": True, "top_logprobs": -1}, "top_logprobs"),
+        ({"logprobs": True, "top_logprobs": "3"}, "top_logprobs"),
+        ({"logprobs": True, "top_logprobs": True}, "top_logprobs"),
+        ({"logprobs": "yes"}, "logprobs"),
+    ],
+)
+def test_logprob_refusals(client, extra, param):
+    assert refusal(client, schema_body(FLAG, **extra))["param"] == param
+
+
+def test_responses_include_refusal(client):
+    error = refusal_at(client, "/v1/responses", responses_body(FLAG, include="logprobs"))
+    assert error["param"] == "include"
+
+
+def refusal_at(client, path, body) -> dict:
+    response = client.post(path, json=body)
+    assert response.status_code == 400, response.text
+    return response.json()["error"]
+
+
+def test_the_sdk_reads_logprobs(fixed_client):
+    import math
+
+    sdk = openai.OpenAI(base_url="http://testserver/v1", api_key="x", http_client=fixed_client)
+    completion = sdk.chat.completions.create(**schema_body(MIXED), logprobs=True, top_logprobs=2)
+    pieces = completion.choices[0].logprobs.content
+    assert "".join(piece.token for piece in pieces) == completion.choices[0].message.content
+    assert math.exp(pieces[1].logprob) == pytest.approx(0.8)
+    assert [alt.token for alt in pieces[1].top_logprobs] == ['"café"', '"billing"']
+    response = sdk.responses.create(
+        **responses_body(MIXED), include=["message.output_text.logprobs"], top_logprobs=1
+    )
+    part = response.output[0].content[0]
+    assert "".join(piece.token for piece in part.logprobs) == part.text == response.output_text
+    assert [len(piece.top_logprobs) for piece in part.logprobs] == [0, 1, 0, 1, 0, 1, 0]

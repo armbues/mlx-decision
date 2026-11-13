@@ -91,13 +91,27 @@ class SchemaQuestions:
     def build(self, answers: Mapping[str, Answer]) -> dict[str, Any]:
         """The object the schema describes: each field's top answer, nested as
         in the schema and in its property order."""
-        built: dict[str, Any] = {}
+
+        def fill(node: dict[str, Any]) -> dict[str, Any]:
+            return {
+                name: fill(child)
+                if isinstance(child, dict)
+                else child.answer(answers.get(child.key))
+                for name, child in node.items()
+            }
+
+        return fill(self.shape())
+
+    def shape(self) -> dict[str, Any]:
+        """The fields nested as in the schema: property names to a field or to
+        the nested object's own such mapping, in property order."""
+        shape: dict[str, Any] = {}
         for item in self.fields:
-            target = built
+            target = shape
             for name in item.names[:-1]:
                 target = target.setdefault(name, {})
-            target[item.names[-1]] = item.answer(answers.get(item.key))
-        return built
+            target[item.names[-1]] = item
+        return shape
 
 
 def top_option(answer: Answer) -> str:

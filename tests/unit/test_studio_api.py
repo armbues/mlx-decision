@@ -503,6 +503,19 @@ CHAT = {
 }
 
 
+RESPONSES = {
+    "model": "fake",
+    "input": "Stripe is down",
+    "text": {
+        "format": {
+            "type": "json_schema",
+            "name": "triage",
+            "schema": CHAT["response_format"]["json_schema"]["schema"],
+        }
+    },
+}
+
+
 def test_busy_gives_503_with_retry_after(studio):
     gpu = studio.app_state.gpu
     studio.portal.call(gpu.acquire, "fit-1")
@@ -510,6 +523,7 @@ def test_busy_gives_503_with_retry_after(studio):
         run(studio),
         studio.post("/v1/systemone", json={**BODY, "model": "fake"}),
         studio.post("/v1/chat/completions", json=CHAT),
+        studio.post("/v1/responses", json=RESPONSES),
     ):
         assert response.status_code == 503
         assert response.headers["retry-after"] == "10"
