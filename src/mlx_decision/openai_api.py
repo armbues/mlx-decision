@@ -15,12 +15,12 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from .errors import DecisionError
 from .gpu import Busy, Gpu
@@ -126,8 +126,6 @@ def read_chat(body: Any) -> Translated:
     if not isinstance(body, Mapping):
         raise DecisionError("the request body must be a JSON object")
     _refuse_common(body)
-    if body.get("stream"):
-        raise DecisionError("streaming is not supported yet", param="stream")
     if body.get("logprobs") not in (None, True, False):
         raise DecisionError("logprobs must be true or false", param="logprobs")
     schema, schema_param, function = _chat_schema(body)
@@ -143,8 +141,6 @@ def read_responses(body: Any) -> Translated:
     for key, message in STORED.items():
         if body.get(key) is not None:
             raise DecisionError(message, param=key)
-    if body.get("stream"):
-        raise DecisionError("streaming is not supported yet", param="stream")
     include = body.get("include")
     if include is not None and (
         not isinstance(include, list) or not all(isinstance(item, str) for item in include)
@@ -159,6 +155,11 @@ def _refuse_common(body: Mapping[str, Any]) -> None:
     n = body.get("n")
     if n is not None and n != 1:
         raise DecisionError("only one answer (n = 1) is given per request", param="n")
+    if body.get("stream") not in (None, True, False):
+        raise DecisionError("stream must be true or false", param="stream")
+    options = body.get("stream_options")
+    if options is not None and not isinstance(options, Mapping):
+        raise DecisionError("stream_options must be an object", param="stream_options")
     model = body.get("model")
     if model is not None and not isinstance(model, str):
         raise DecisionError("model must be a string", param="model")
@@ -630,6 +631,119 @@ def responses_response(translated: Translated, model: str, result) -> dict[str, 
     }
 
 
+# -- streaming ----------------------------------------------------------------
+#
+# The answers are whole before anything is sent, so a stream carries each in
+# one delta, and an error is a plain error response, never a broken stream.
+
+
+def _event(data: Any, name: str | None = None) -> str:
+    head = f"event: {name}\n" if name else ""
+    return f"{head}data: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def chat_stream(completion: dict[str, Any], request: Mapping[str, Any]) -> Iterator[str]:
+    """A ``chat.completion`` as ``chat.completion.chunk`` events: the role and the
+    whole content (or tool call) in one chunk, the finish reason (with
+    ``decision``) in the next, the usage when ``stream_options.include_usage``
+    asks for it, then ``[DONE]``."""
+    usage = bool((request.get("stream_options") or {}).get("include_usage"))
+    head = {
+        "id": completion["id"],
+        "object": "chat.completion.chunk",
+        "created": completion["created"],
+        "model": completion["model"],
+        "system_fingerprint": None,
+    }
+    if usage:
+        head["usage"] = None
+    (choice,) = completion["choices"]
+    message = choice["message"]
+    delta: dict[str, Any] = {"role": "assistant", "content": message["content"]}
+    if "tool_calls" in message:
+        delta["tool_calls"] = [{"index": 0, **call} for call in message["tool_calls"]]
+    yield _event(
+        {
+            **head,
+            "choices": [
+                {"index": 0, "delta": delta, "logprobs": choice["logprobs"], "finish_reason": None}
+            ],
+        }
+    )
+    yield _event(
+        {
+            **head,
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {},
+                    "logprobs": None,
+                    "finish_reason": choice["finish_reason"],
+                }
+            ],
+            "decision": completion["decision"],
+        }
+    )
+    if usage:
+        yield _event({**head, "choices": [], "usage": completion["usage"]})
+    yield "data: [DONE]\n\n"
+
+
+def responses_stream(response: dict[str, Any], request: Mapping[str, Any]) -> Iterator[str]:
+    """A ``response`` as the Responses API's events, from ``response.created`` to
+    ``response.completed``, the whole text (or arguments) in one delta."""
+    sequence = iter(range(1_000))
+
+    def event(kind: str, /, **data: Any) -> str:
+        return _event({"type": kind, "sequence_number": next(sequence), **data}, kind)
+
+    started = {**response, "status": "in_progress", "output": [], "usage": None}
+    started.pop("decision")
+    yield event("response.created", response=started)
+    yield event("response.in_progress", response=started)
+    (item,) = response["output"]
+    where = {"item_id": item["id"], "output_index": 0}
+    if item["type"] == "message":
+        (part,) = item["content"]
+        yield event(
+            "response.output_item.added",
+            output_index=0,
+            item={**item, "status": "in_progress", "content": []},
+        )
+        empty = {**part, "text": "", "logprobs": []}
+        yield event("response.content_part.added", **where, content_index=0, part=empty)
+        yield event(
+            "response.output_text.delta",
+            **where,
+            content_index=0,
+            delta=part["text"],
+            logprobs=part["logprobs"],
+        )
+        yield event(
+            "response.output_text.done",
+            **where,
+            content_index=0,
+            text=part["text"],
+            logprobs=part["logprobs"],
+        )
+        yield event("response.content_part.done", **where, content_index=0, part=part)
+    else:
+        yield event(
+            "response.output_item.added",
+            output_index=0,
+            item={**item, "status": "in_progress", "arguments": ""},
+        )
+        yield event("response.function_call_arguments.delta", **where, delta=item["arguments"])
+        yield event(
+            "response.function_call_arguments.done",
+            **where,
+            name=item["name"],
+            arguments=item["arguments"],
+        )
+    yield event("response.output_item.done", output_index=0, item=item)
+    yield event("response.completed", response=response)
+
+
 def model_entry(name: str) -> dict[str, Any]:
     return {"id": name, "object": "model", "created": 0, "owned_by": OWNER}
 
@@ -653,7 +767,9 @@ def add_openai_routes(
     def invalid(error: DecisionError) -> JSONResponse:
         return error_response(400, error.message, "invalid_request_error", error.param, error.code)
 
-    async def respond(request: Request, read: Callable[[Any], Translated], build) -> JSONResponse:
+    async def respond(
+        request: Request, read: Callable[[Any], Translated], build, stream
+    ) -> JSONResponse | StreamingResponse:
         try:
             gpu.check()  # before reading the body
         except Busy as error:
@@ -690,15 +806,20 @@ def add_openai_routes(
                 logger.exception("the answer callback failed")
         result = answered.result
         headers = {TRUNCATED_HEADER: "true"} if result.truncated else None
-        return JSONResponse(build(translated, answered.model, result), headers=headers)
+        built = build(translated, answered.model, result)
+        if translated.request.get("stream"):
+            return StreamingResponse(
+                stream(built, translated.request), media_type="text/event-stream", headers=headers
+            )
+        return JSONResponse(built, headers=headers)
 
     @api.post("/chat/completions")
     async def chat_completions(request: Request):
-        return await respond(request, read_chat, chat_response)
+        return await respond(request, read_chat, chat_response, chat_stream)
 
     @api.post("/responses")
     async def responses(request: Request):
-        return await respond(request, read_responses, responses_response)
+        return await respond(request, read_responses, responses_response, responses_stream)
 
     @api.get("/models/{model_id:path}")
     async def model(model_id: str):

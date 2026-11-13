@@ -293,7 +293,8 @@ FREE = {"type": "object", "properties": {"ok": {"type": "boolean"}, "note": {"ty
         (tool_body(FLAG, tools=[{"type": "web_search"}]), "tools.0.type", "function tools"),
         (tool_body(FLAG, tool_choice="sometimes"), "tool_choice", ""),
         (schema_body(FLAG, n=2), "n", "n = 1"),
-        (schema_body(FLAG, stream=True), "stream", "not supported yet"),
+        (schema_body(FLAG, stream="yes"), "stream", "true or false"),
+        (schema_body(FLAG, stream=True, stream_options=1), "stream_options", "object"),
         (schema_body(FLAG, model=3), "model", ""),
         (schema_body(FLAG, messages=[]), "messages", "non-empty"),
         (schema_body(FLAG, messages="hi"), "messages", "non-empty"),
@@ -607,7 +608,7 @@ def test_responses_input_items():
         (responses_body(FLAG, previous_response_id="resp_1"), "previous_response_id", "stored"),
         (responses_body(FLAG, conversation="conv_1"), "conversation", "stored"),
         (responses_body(FLAG, prompt={"id": "pmpt_1"}), "prompt", "stored"),
-        (responses_body(FLAG, stream=True), "stream", "not supported yet"),
+        (responses_body(FLAG, stream="yes"), "stream", "true or false"),
         (responses_body(FLAG, instructions=["a"]), "instructions", "string"),
         (responses_body(FLAG, input={"role": "user"}), "input", ""),
         (
@@ -799,3 +800,128 @@ def test_the_sdk_reads_logprobs(fixed_client):
     part = response.output[0].content[0]
     assert "".join(piece.token for piece in part.logprobs) == part.text == response.output_text
     assert [len(piece.top_logprobs) for piece in part.logprobs] == [0, 1, 0, 1, 0, 1, 0]
+
+
+# -- streaming ------------------------------------------------------------------
+
+
+def events(response) -> list[tuple[str | None, object]]:
+    """A server-sent event stream as (event name, data) pairs."""
+    assert response.headers["content-type"].startswith("text/event-stream")
+    out = []
+    for block in response.text.strip().split("\n\n"):
+        name, data = None, None
+        for line in block.split("\n"):
+            if line.startswith("event: "):
+                name = line.removeprefix("event: ")
+            elif line.startswith("data: "):
+                raw = line.removeprefix("data: ")
+                data = raw if raw == "[DONE]" else json.loads(raw)
+        out.append((name, data))
+    return out
+
+
+def test_chat_stream_helper(sdk):
+    with sdk.chat.completions.stream(
+        model="gpt-4o",
+        messages=MESSAGES,
+        response_format=Ticket,
+        stream_options={"include_usage": True},
+    ) as stream:
+        kinds = [event.type for event in stream]
+        final = stream.get_final_completion()
+    assert final.choices[0].message.parsed == EXPECTED
+    assert final.choices[0].finish_reason == "stop"
+    assert final.usage.prompt_tokens > 0
+    assert "content.done" in kinds
+
+
+def test_chat_stream_helper_with_a_function(sdk):
+    with sdk.chat.completions.stream(
+        model="gpt-4o",
+        messages=MESSAGES,
+        tools=[openai.pydantic_function_tool(Ticket)],
+        tool_choice={"type": "function", "function": {"name": "Ticket"}},
+    ) as stream:
+        final = stream.get_final_completion()
+    (call,) = final.choices[0].message.tool_calls
+    assert call.function.parsed_arguments == EXPECTED
+    assert final.choices[0].finish_reason == "tool_calls"
+
+
+def test_chat_stream_chunks(client):
+    body = schema_body(FLAG, stream=True, logprobs=True, stream_options={"include_usage": True})
+    response = client.post("/v1/chat/completions", json=body)
+    assert response.status_code == 200
+    (_, first), (_, finish), (_, usage), (_, done) = events(response)
+    assert first["object"] == "chat.completion.chunk" and first["usage"] is None
+    assert first["choices"][0]["delta"] == {"role": "assistant", "content": '{"ok":true}'}
+    tokens = [piece["token"] for piece in first["choices"][0]["logprobs"]["content"]]
+    assert "".join(tokens) == '{"ok":true}'
+    assert finish["choices"][0]["finish_reason"] == "stop"
+    assert finish["decision"]["answers"]["ok"]["type"] == "noul"
+    assert usage["choices"] == [] and usage["usage"]["prompt_tokens"] > 0
+    assert done == "[DONE]"
+    assert len({first["id"], finish["id"], usage["id"]}) == 1
+    # Without include_usage: no usage chunk, no usage key.
+    body = schema_body(FLAG, stream=True)
+    (_, first), (_, finish), (_, done) = events(client.post("/v1/chat/completions", json=body))
+    assert "usage" not in first and done == "[DONE]"
+
+
+def test_errors_before_a_stream_are_plain(client):
+    for path, body in (
+        ("/v1/chat/completions", schema_body(FREE, stream=True)),
+        ("/v1/responses", responses_body(FREE, stream=True)),
+    ):
+        response = client.post(path, json=body)
+        assert response.status_code == 400
+        assert response.headers["content-type"] == "application/json"
+        assert response.json()["error"]["param"].endswith("properties.note")
+
+
+def test_responses_stream_helper(sdk):
+    with sdk.responses.stream(
+        model="gpt-4o", instructions="Triage.", input="Stripe is down", text_format=Ticket
+    ) as stream:
+        kinds = [event.type for event in stream]
+        final = stream.get_final_response()
+    assert final.output_parsed == EXPECTED
+    assert final.status == "completed"
+    assert kinds == [
+        "response.created",
+        "response.in_progress",
+        "response.output_item.added",
+        "response.content_part.added",
+        "response.output_text.delta",
+        "response.output_text.done",
+        "response.content_part.done",
+        "response.output_item.done",
+        "response.completed",
+    ]
+
+
+def test_responses_stream_helper_with_a_function(sdk):
+    with sdk.responses.stream(
+        model="gpt-4o",
+        input="Stripe is down",
+        tools=[openai.pydantic_responses_function_tool(Ticket)],
+        tool_choice={"type": "function", "name": "Ticket"},
+    ) as stream:
+        kinds = [event.type for event in stream]
+        final = stream.get_final_response()
+    assert final.output[0].parsed_arguments == EXPECTED
+    assert "response.function_call_arguments.done" in kinds
+
+
+def test_responses_stream_events(client):
+    body = responses_body(FLAG, stream=True, include=["message.output_text.logprobs"])
+    stream = events(client.post("/v1/responses", json=body))
+    assert [name for name, _ in stream] == [data["type"] for _, data in stream]
+    assert [data["sequence_number"] for _, data in stream] == list(range(len(stream)))
+    created, completed = stream[0][1]["response"], stream[-1][1]["response"]
+    assert created["status"] == "in_progress" and created["output"] == []
+    assert "decision" not in created and "decision" in completed
+    (delta,) = [data for name, data in stream if name == "response.output_text.delta"]
+    assert delta["delta"] == '{"ok":true}'
+    assert "".join(piece["token"] for piece in delta["logprobs"]) == delta["delta"]
