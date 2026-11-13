@@ -18,6 +18,10 @@
    "state": {
     "kind": "positional_or_keyword",
     "position": 0
+   },
+   "with_result": {
+    "default": false,
+    "kind": "keyword_only"
    }
   },
   "decide_request": {

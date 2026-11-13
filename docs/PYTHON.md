@@ -4,6 +4,7 @@ The Python API: `load` a model, then `decide`. Fitting a model from
 Python is in [TRAINING.md](TRAINING.md#python).
 
 - [Deciding](#deciding)
+- [A pydantic class](#a-pydantic-class)
 - [Results and errors](#results-and-errors)
 - [Loading options](#loading-options)
 - [Images](#images)
@@ -65,6 +66,60 @@ raise `mlx_decision.DecisionError`, whose `param` names the offending field
 pydantic's `ValidationError` instead). The state, instructions and criteria
 take any JSON data nested up to 100 levels deep, with finite numbers
 (no `NaN` or infinity).
+
+## A pydantic class
+
+The questions can also be a pydantic class; the answer is then an
+instance of it:
+
+```python
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Frustration(Enum):
+    calm = "calm"
+    frustrated = "frustrated"
+    angry = "angry"
+
+
+class Triage(BaseModel):
+    """Triage a support ticket."""
+
+    department: Literal["billing", "technical", "sales"] = Field(
+        description="Which team should handle this"
+    )
+    frustration: Frustration = Field(description="How frustrated the customer appears")
+    is_urgent: bool = Field(description="The message conveys urgency or time-sensitivity")
+    priority: int = Field(ge=1, le=5, description="Priority from 1 (low) to 5 (drop everything)")
+
+
+triage = model.decide(ticket, Triage)
+print(triage.department, triage.is_urgent, triage.priority)  # technical True 5
+
+triage, result = model.decide(ticket, Triage, with_result=True)
+print(result.answers["department"].confidence)               # 0.84 (the full Result)
+```
+
+Each field is a question, its `description` (else its title) the
+instructions, the class docstring before each:
+
+- `Literal` strings and string `Enum`s are choices;
+- `bool` is a yes/no question (true from a probability of 0.5);
+- an `int` with `ge` and `le` (or an integer `Literal` or `Enum` of
+  consecutive values) is a score whose levels are those numbers; the
+  answer is the most likely one;
+- a field with a single possible value is filled without asking;
+- nested classes are asked field by field; `result.answers` keys them by
+  their dotted path (`customer.tier`).
+
+Fields with defaults are answered too. A field a decision model cannot
+answer (free text, other numbers, lists, `Optional` fields, more options
+or levels than the model takes) raises `DecisionError` before anything
+is answered, with `param` the field's dotted name. The same rules serve
+the server's OpenAI API.
 
 ## Results and errors
 

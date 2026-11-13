@@ -27,8 +27,8 @@ from .gpu import Busy, Gpu
 from .images import check_data_urls
 from .memory import ModelTooLargeError
 from .pool import ModelPool
-from .schema import SchemaField, SchemaQuestions, at, read_schema, top_option
-from .types import Answer, NoulAnswer, Question
+from .schema import SchemaField, SchemaQuestions, at, join_text, read_schema, top_option
+from .types import Answer, NoulAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -104,17 +104,8 @@ class Translated:
             params = self.conversation.image_params
             located = params[index] if index < len(params) else self.messages_param
         elif param.startswith("questions."):
-            rest = param.removeprefix("questions.")
-            keys = [
-                item.key
-                for item in self.read.fields
-                if rest == item.key or rest.startswith(f"{item.key}.")
-            ]
-            if keys:
-                path = self.read.path(max(keys, key=len))
-                located = f"{self.schema_param}.{path}"
-            else:
-                located = self.schema_param
+            item = self.read.field_for(param)
+            located = self.schema_param if item is None else f"{self.schema_param}.{item.path}"
         return DecisionError(error.message, param=located, code=error.code)
 
 
@@ -419,11 +410,7 @@ def _translate(
         state = _state([m for m in conversation.messages if m["role"] in CONVERSATION_ROLES])
     else:
         task, state = [], _state(conversation.messages)
-    task_text = _join([*task, read.description])
-    questions = {
-        question_id: _question(question, task_text)
-        for question_id, question in read.questions.items()
-    }
+    questions = read.body_questions(join_text(task))
     request: dict[str, Any] = {"state": state, "questions": questions}
     if conversation.images:
         request["images"] = list(conversation.images)
@@ -444,22 +431,6 @@ def _state(messages: list[dict[str, str]]) -> Any:
     if len(messages) == 1:
         return messages[0]["content"]
     return [dict(message) for message in messages]
-
-
-def _join(texts: list[str | None]) -> str | None:
-    return "\n\n".join(text for text in texts if text) or None
-
-
-def _question(question: Question, task_text: str | None) -> dict[str, Any]:
-    """The question as a ``/v1/systemone`` body has it, the task text before its
-    instructions."""
-    instructions = _join([task_text, question.instructions])
-    out: dict[str, Any] = {"type": question.type}
-    if instructions is not None:
-        out["instructions"] = instructions
-    if question.criteria is not None:
-        out["criteria"] = question.criteria
-    return out
 
 
 # -- the response -----------------------------------------------------------

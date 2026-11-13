@@ -4,7 +4,9 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypeVar, overload
+
+from pydantic import BaseModel, ValidationError
 
 from .answers import build_answer
 from .backend import Backend, Capabilities
@@ -14,6 +16,8 @@ from .memory import check_fits
 from .registry import load_backend
 from .state_images import lift_images
 from .types import Choice, Request, Result, Score, Usage, parse_request
+
+Typed = TypeVar("Typed", bound=BaseModel)
 
 
 class DecisionModel:
@@ -51,14 +55,47 @@ class DecisionModel:
             **(self.backend.fitted_info() if hasattr(self.backend, "fitted_info") else {}),
         }
 
+    @overload
     def decide(
         self, state: Any, questions: Mapping[str, Any], *, images: Sequence[Any] | None = None
-    ) -> Result:
+    ) -> Result: ...
+
+    @overload
+    def decide(
+        self,
+        state: Any,
+        questions: type[Typed],
+        *,
+        images: Sequence[Any] | None = None,
+        with_result: Literal[False] = False,
+    ) -> Typed: ...
+
+    @overload
+    def decide(
+        self,
+        state: Any,
+        questions: type[Typed],
+        *,
+        images: Sequence[Any] | None = None,
+        with_result: Literal[True],
+    ) -> tuple[Typed, Result]: ...
+
+    def decide(self, state, questions, *, images=None, with_result=False):
         """Answer ``questions`` (dicts or ``Choice``/``Score``/``Noul``) about ``state``.
+
+        ``questions`` may also be a pydantic class whose fields a decision
+        model can fill (``Literal`` and ``Enum`` choices, ``bool``, ``int`` with
+        ``ge`` and ``le``, nested classes; descriptions as instructions, the
+        class docstring before each): the answer is an instance of it, and
+        with ``with_result=True`` the pair of it and the ``Result``.
 
         ``images`` may hold file paths, image bytes, PIL images or data URLs
         (``data:image/png;base64,...``).
         """
+        if isinstance(questions, type) and issubclass(questions, BaseModel):
+            return self._decide_class(state, questions, images, with_result)
+        if with_result:
+            raise TypeError("with_result is for questions given as a pydantic class")
         if not isinstance(questions, Mapping):
             raise DecisionError(
                 "questions is an object from question id to question", param="questions"
@@ -67,6 +104,39 @@ class DecisionModel:
         if images:
             request["images"] = list(images)
         return self.decide_request(request)
+
+    def _decide_class(
+        self, state: Any, cls: type[BaseModel], images: Sequence[Any] | None, with_result: bool
+    ) -> Any:
+        from .schema import read_schema
+
+        try:
+            schema = cls.model_json_schema()
+        except Exception as error:  # pydantic's own: a type without a JSON schema
+            raise DecisionError(f"{cls.__name__} has no JSON schema: {error}") from None
+        try:
+            read = read_schema(schema, self.backend.capabilities)
+        except DecisionError as error:
+            raise _for_class(cls, error, _field_name(error.param)) from None
+        request = {"state": state, "questions": read.body_questions()}
+        if images:
+            request["images"] = list(images)
+        try:
+            result = self.decide_request(request)
+        except DecisionError as error:
+            item = read.field_for(error.param)
+            if item is None:
+                raise
+            raise _for_class(cls, error, item.key) from None
+        try:
+            instance = cls.model_validate(read.build(result.answers))
+        except ValidationError as error:
+            first = error.errors()[0]
+            raise DecisionError(
+                f"the answers do not validate as {cls.__name__}: {first['msg']}",
+                param=".".join(str(part) for part in first["loc"]) or None,
+            ) from None
+        return (instance, result) if with_result else instance
 
     def decide_request(self, request: Request | Mapping[str, Any]) -> Result:
         """Answer a whole request body in the wire format."""
@@ -243,6 +313,18 @@ def load(model: str | Path, *, check_memory: bool = True, **options) -> Decision
         # Named after the repo, not the cache's snapshot folder.
         backend.name = str(model).rstrip("/").rsplit("/", 1)[-1]
     return DecisionModel(backend)
+
+
+def _field_name(path: str | None) -> str | None:
+    """A schema path's field as a class's dotted field names
+    (``properties.customer.properties.tier`` is ``customer.tier``)."""
+    parts = (path or "").split(".")
+    names = [parts[i + 1] for i in range(len(parts) - 1) if parts[i] == "properties"]
+    return ".".join(names) or None
+
+
+def _for_class(cls: type, error: DecisionError, field: str | None) -> DecisionError:
+    return DecisionError(f"{cls.__name__}: {error.message}", param=field, code=error.code)
 
 
 def _lift_state_images(request: Request) -> tuple[Request, dict[int, str]]:

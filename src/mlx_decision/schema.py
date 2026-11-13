@@ -88,6 +88,31 @@ class SchemaQuestions:
         """Where the question's field is in the schema."""
         return self.find(question_id).path
 
+    def field_for(self, param: str | None) -> SchemaField | None:
+        """The field an error about ``questions.<id>...`` (a ``/v1/systemone``
+        body's path) is about, or None. Question ids may hold dots, so the
+        longest id that fits wins."""
+        rest = (param or "").removeprefix("questions.")
+        if rest == (param or ""):
+            return None
+        fits = [item for item in self.fields if rest == item.key or rest.startswith(f"{item.key}.")]
+        return max(fits, key=lambda item: len(item.key), default=None)
+
+    def body_questions(self, task_text: str | None = None) -> dict[str, dict[str, Any]]:
+        """The questions as a ``/v1/systemone`` body has them, ``task_text`` (and
+        then the schema's description) before each one's instructions."""
+        task = join_text([task_text, self.description])
+        questions = {}
+        for question_id, question in self.questions.items():
+            body: dict[str, Any] = {"type": question.type}
+            instructions = join_text([task, question.instructions])
+            if instructions is not None:
+                body["instructions"] = instructions
+            if question.criteria is not None:
+                body["criteria"] = question.criteria
+            questions[question_id] = body
+        return questions
+
     def build(self, answers: Mapping[str, Answer]) -> dict[str, Any]:
         """The object the schema describes: each field's top answer, nested as
         in the schema and in its property order."""
@@ -112,6 +137,11 @@ class SchemaQuestions:
                 target = target.setdefault(name, {})
             target[item.names[-1]] = item
         return shape
+
+
+def join_text(texts: Sequence[str | None]) -> str | None:
+    """The texts that are not empty, joined by blank lines (None for none)."""
+    return "\n\n".join(text for text in texts if text) or None
 
 
 def top_option(answer: Answer) -> str:
