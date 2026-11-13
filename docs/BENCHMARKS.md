@@ -14,6 +14,7 @@ preprocessing included), after a warm-up.
 - [Quantization](#quantization)
 - [Agreement with the reference code](#agreement-with-the-reference-code)
 - [Accuracy](#accuracy)
+- [Against an LLM through the OpenAI API](#against-an-llm-through-the-openai-api)
 
 ## Speed compared with PyTorch
 
@@ -1033,3 +1034,54 @@ python scripts/accuracy_benchmark.py report results.json [more.json ...]
 
 How to save the datasets at the checked commits is in the script's
 docstring. `local` writes the result file as it goes and resumes from it.
+
+## Against an LLM through the OpenAI API
+
+The same classification sent through the OpenAI SDK, with the same JSON
+schema as structured output, to mlx-decision's server and to llama.cpp's
+`llama-server` (build b12360, Metal, every layer on the GPU, one slot)
+running Qwen3.5-9B, the base model clef-flash was trained from,
+converted to GGUF Q8_0 with llama.cpp's converter, thinking off,
+temperature 0. Each request is a row of the coverage suite as an
+OpenAI client would send it: the question's instructions as the system
+message, the state as the user message, and a strict schema of one
+property whose options (and levels, and yes / no) are consts with the
+option descriptions as their `description`
+(`scripts/openai_comparison.py`). llama.cpp turns the schema into a
+grammar but does not show it to the model, so the LLM's system message
+also holds the schema as JSON, as the OpenAI API shows it to its models;
+without it the LLM never sees OpenBookQA's four answers. A fixed-seed
+sample of 300 rows per benchmark (1,500 requests per server), one
+request at a time; the time is from the request to the parsed answer.
+Every answer from both servers was valid JSON within the schema.
+
+| Benchmark | Qwen3.5-9B Q8_0 (llama.cpp) | clef-flash bf16 | clef-flash 8-bit |
+|---|---|---|---|
+| TREC | 83.3 / 80.0 | **96.3 / 93.8** | 96.0 / 93.5 |
+| TweetEval Offensive | 82.3 / 76.9 | 83.3 / 78.2 | 83.0 / 77.8 |
+| ANLI round 3 | 60.3 / 60.6 | 57.7 / 57.7 | 58.0 / 58.0 |
+| OpenBookQA | 69.0 / 68.7 | **95.3 / 95.3** | 95.7 / 95.6 |
+| SST-5 | 52.3 / 49.2 | 53.0 / 51.0 | 54.7 / 52.8 |
+| Time per request (median) | 0.572 s | **0.292 s** | 0.321 s |
+| Total (1,500 requests) | 15.1 min | **7.4 min** | 8.4 min |
+| Peak memory footprint | **10.5 GB** | 23.2 GB | 14.2 GB |
+
+Accuracy / macro-F1 in percent. On the same rows clef-flash is ahead on
+TREC (42 rows only it answers right against 3) and OpenBookQA (82
+against 3); on Offensive, ANLI and SST-5 the two are level (sign test p
+above 0.4). The 8-bit copy is level with bf16 everywhere. The LLM writes
+its answer token by token (9 to 14 tokens of JSON); the decision model
+reads the request once, and its answer also carries every option's
+probability (`decision`). Peak memory footprint as `/usr/bin/time -l`
+reports it for the server process; clef-flash keeps up to 2 GB of recent
+states besides its weights (`prefix_cache_gb`), and llama.cpp maps its
+file, so its resident size (20.3 GB) counts the file pages too.
+
+```bash
+python scripts/openai_comparison.py run --base-url http://127.0.0.1:8000/v1 \
+    --datasets DIR --samples 300 --label clef-flash --out clef-flash.json
+python scripts/openai_comparison.py run --base-url http://127.0.0.1:8080/v1 \
+    --datasets DIR --samples 300 --schema-in-prompt --label qwen --out qwen.json
+python scripts/openai_comparison.py report qwen.json clef-flash.json
+```
+

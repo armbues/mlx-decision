@@ -124,6 +124,11 @@ such as its Python SDK, work by changing the base URL. It also answers
 the OpenAI API's structured output (Chat Completions and Responses, the
 OpenAI SDK's `parse`, Instructor, pydantic-ai, LangChain) when the
 schema is one a decision model fills: choices, yes/no, bounded integers.
+Sent the same requests and schema as Qwen3.5-9B (its base model) on
+llama.cpp, clef-flash answered in half the time, and was ahead on answer
+type and science questions and level on the other three benchmarks
+(a 300-row sample of each;
+[docs/BENCHMARKS.md](https://github.com/armbues/mlx-decision/blob/main/docs/BENCHMARKS.md#against-an-llm-through-the-openai-api)).
 One server can hold several models within a memory budget and pick one
 per request.
 [docs/SERVER.md](https://github.com/armbues/mlx-decision/blob/main/docs/SERVER.md)
