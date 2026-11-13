@@ -981,3 +981,49 @@ def test_a_formats_description_is_task_text():
     with pytest.raises(DecisionError) as caught:
         read_responses(responses)
     assert caught.value.param == "text.format.description"
+
+
+# -- what the routes share with /v1/systemone ------------------------------------
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/responses"])
+def test_limits_encodings_and_hosts_as_systemone(tmp_path, path):
+    from mlx_decision.server import zstd
+
+    body = schema_body(FLAG) if path.endswith("completions") else responses_body(FLAG)
+    data = json.dumps(body).encode()
+    app = create_app(pool_of(tmp_path), max_body_bytes=2000, host="127.0.0.1", port=8000)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        headers = {"Content-Type": "application/json"}
+        compressed = client.post(
+            path, content=zstd.compress(data), headers={**headers, "Content-Encoding": "zstd"}
+        )
+        assert compressed.status_code == 200
+        assert compressed.json()["decision"] == client.post(path, json=body).json()["decision"]
+        gzip = client.post(path, content=data, headers={**headers, "Content-Encoding": "gzip"})
+        assert gzip.status_code == 415
+        large = json.dumps({**body, "metadata": {"pad": "x" * 3000}}).encode()
+        assert client.post(path, content=large, headers=headers).status_code == 413
+        foreign = client.post(path, json=body, headers={"Origin": "https://example.com"})
+        assert foreign.status_code == 403
+    # Another name for the address (DNS rebinding): refused by the Host check.
+    other = create_app(pool_of(tmp_path / "other"), host="127.0.0.1", port=8000)
+    with TestClient(other, base_url="http://evil.example:8000") as client:
+        assert client.post(path, json=body).status_code == 403
+
+
+def test_sampling_and_output_settings_are_ignored(client):
+    ignored = {
+        "temperature": 0.7, "top_p": 0.9, "seed": 1, "max_tokens": 5,
+        "max_completion_tokens": 5, "presence_penalty": 1, "frequency_penalty": 1,
+        "stop": ["\n"], "reasoning_effort": "low", "parallel_tool_calls": False,
+        "store": True, "metadata": {"a": "b"}, "user": "u", "service_tier": "auto",
+        "something_new": {"x": 1},
+    }  # fmt: skip
+    plain = client.post("/v1/chat/completions", json=schema_body(FLAG)).json()
+    answered = client.post("/v1/chat/completions", json=schema_body(FLAG, **ignored)).json()
+    assert answered["choices"][0]["message"]["content"] == plain["choices"][0]["message"]["content"]
+    responses = responses_body(
+        FLAG, max_output_tokens=5, reasoning={"effort": "low"}, truncation="auto", **ignored
+    )
+    assert client.post("/v1/responses", json=responses).status_code == 200
