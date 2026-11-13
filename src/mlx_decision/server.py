@@ -170,6 +170,27 @@ async def read_body(request: Request, limit: int) -> bytes | None:
     return body
 
 
+async def read_json(request: Request, limit: int) -> Any:
+    """The request's JSON body, or the error response for a body that is too
+    large, in an encoding not served, or not JSON."""
+    try:
+        raw = await read_body(request, limit)
+    except UnsupportedEncoding as error:
+        return error_response(415, str(error), "invalid_request_error")
+    except DecisionError as error:
+        return error_response(400, error.message, "invalid_request_error")
+    if raw is None:
+        return error_response(
+            413,
+            f"the request body is larger than {limit / 2**20:.0f} MB",
+            "invalid_request_error",
+        )
+    try:
+        return decode_json(raw, "the body")
+    except DecisionError as error:
+        return error_response(400, error.message, "invalid_request_error")
+
+
 @dataclass(frozen=True)
 class Answered:
     """A request answered: by which model, how long answering took (without
@@ -263,12 +284,16 @@ def add_jev_api(
     on_answer: Callable[[Answered], None] | None = None,
     attempts: KeyAttempts | None = None,
 ) -> None:
-    """Add the Jev API (``/v1/systemone``, ``/v1/models``) and ``/health`` to ``app``.
+    """Add the Jev API (``/v1/systemone``, ``/v1/models``), the OpenAI API's
+    structured output (``/v1/chat/completions``, ``/v1/models/{id}``) and
+    ``/health`` to ``app``.
 
     ``on_answer``, when given, is called on the event loop with each request
     answered, before the response is sent; it must not block. ``attempts``
     counts wrong keys (shared with the Studio's login).
     """
+    from .openai_api import add_openai_routes, model_entry
+
     pool = gpu.pool
     guards = []
 
@@ -313,22 +338,9 @@ def add_jev_api(
                 "invalid_request_error",
                 code="unsupported_media",
             )
-        try:
-            raw = await read_body(request, max_body_bytes)
-        except UnsupportedEncoding as error:
-            return error_response(415, str(error), "invalid_request_error")
-        except DecisionError as error:
-            return error_response(400, error.message, "invalid_request_error")
-        if raw is None:
-            return error_response(
-                413,
-                f"the request body is larger than {max_body_bytes / 2**20:.0f} MB",
-                "invalid_request_error",
-            )
-        try:
-            body = decode_json(raw, "the body")
-        except DecisionError as error:
-            return error_response(400, error.message, "invalid_request_error")
+        body = await read_json(request, max_body_bytes)
+        if isinstance(body, JSONResponse):
+            return body
         name = body.get("model") if isinstance(body, dict) else None
 
         try:
@@ -360,7 +372,10 @@ def add_jev_api(
 
     @api.get("/models")
     async def models():
+        # One body for both SDKs: OpenAI's list and Jev's, each ignoring the other.
         return {
+            "object": "list",
+            "data": [model_entry(name) for name in pool.names],
             "models": [
                 {
                     "name": name,
@@ -369,7 +384,8 @@ def add_jev_api(
                     "release_date": "",
                 }
                 for name in pool.names
-            ]
+            ],
         }
 
+    add_openai_routes(api, gpu, max_body_bytes, on_answer)
     app.include_router(api)

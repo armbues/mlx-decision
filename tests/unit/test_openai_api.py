@@ -1,0 +1,460 @@
+"""The OpenAI API's Chat Completions, through the OpenAI SDK and the fake backend."""
+
+import enum
+import json
+from typing import Literal
+
+import openai
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import BaseModel, Field
+
+from fake_backend import FakeBackend, write_model
+from mlx_decision import DecisionModel
+from mlx_decision.gpu import Gpu
+from mlx_decision.openai_api import PLACEMENT_FIELD, read_chat
+from mlx_decision.pool import ModelPool, discover
+from mlx_decision.server import TRUNCATED_HEADER, add_jev_api, create_app, gpu_lifespan
+
+PNG = (
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4"
+    "nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+)
+
+
+class Priority(enum.StrEnum):
+    low = "low"
+    high = "high"
+
+
+class Customer(BaseModel):
+    tier: Literal["free", "pro"]
+
+
+class Ticket(BaseModel):
+    """Triage the ticket."""
+
+    team: Literal["billing", "tech"] = Field(description="Which team?")
+    priority: Priority
+    urgent: bool
+    severity: int = Field(ge=1, le=3)
+    customer: Customer
+
+
+# The fake backend weighs the first option most: falling n, n-1, ..., 1; a noul 0.75.
+EXPECTED = Ticket(
+    team="billing", priority=Priority.low, urgent=True, severity=1, customer={"tier": "free"}
+)
+MESSAGES = [
+    {"role": "system", "content": "You triage support tickets."},
+    {"role": "user", "content": "Stripe is down"},
+]
+
+
+def pool_of(folder, loads=None, **config) -> ModelPool:
+    """One fake model, "fake", whose marker file and backend share ``config``."""
+
+    def load(spec):
+        if loads is not None:
+            loads.append(spec.name)
+        return DecisionModel(FakeBackend(**config))
+
+    return ModelPool(discover([write_model(folder / "fake", **config)]), budget=10**9, load=load)
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(pool_of(tmp_path))) as client:
+        yield client
+
+
+@pytest.fixture
+def sdk(client):
+    return openai.OpenAI(base_url="http://testserver/v1", api_key="x", http_client=client)
+
+
+def schema_body(schema, **extra) -> dict:
+    return {
+        "model": "gpt-4o",
+        "messages": MESSAGES,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "x", "schema": schema}},
+        **extra,
+    }
+
+
+def tool_body(schema, **extra) -> dict:
+    tool = {"type": "function", "function": {"name": "triage", "parameters": schema}}
+    choice = {"type": "function", "function": {"name": "triage"}}
+    return {
+        "model": "gpt-4o",
+        "messages": MESSAGES,
+        "tools": [tool],
+        "tool_choice": choice,
+        **extra,
+    }
+
+
+def refusal(client, body, status=400) -> dict:
+    response = client.post("/v1/chat/completions", json=body)
+    assert response.status_code == status, response.text
+    error = response.json()["error"]
+    assert error["type"] == "invalid_request_error"
+    return error
+
+
+def systemone(client, chat_body) -> dict:
+    """What ``/v1/systemone`` answers for the questions a chat request asks."""
+    return client.post("/v1/systemone", json=read_chat(chat_body).body).json()
+
+
+# -- the SDK's parse helpers ---------------------------------------------------
+
+
+def test_parse_by_response_format(client, sdk):
+    completion = sdk.chat.completions.parse(
+        model="gpt-4o", messages=MESSAGES, response_format=Ticket
+    )
+    choice = completion.choices[0]
+    assert choice.message.parsed == EXPECTED
+    assert choice.finish_reason == "stop"
+    assert choice.message.refusal is None
+    assert completion.model == "fake"  # an unknown name goes to the default model
+    assert completion.id.startswith("chatcmpl-")
+    assert completion.usage.prompt_tokens == completion.usage.total_tokens > 0
+    assert completion.usage.completion_tokens == 0
+    # The full answers ride along, as /v1/systemone gives them.
+    body = schema_body(openai.lib._pydantic.to_strict_json_schema(Ticket))
+    assert completion.model_extra["decision"] == systemone(client, body)
+
+
+def test_parse_by_forced_function(client, sdk):
+    completion = sdk.chat.completions.parse(
+        model="gpt-4o",
+        messages=MESSAGES,
+        tools=[openai.pydantic_function_tool(Ticket)],
+        tool_choice={"type": "function", "function": {"name": "Ticket"}},
+    )
+    choice = completion.choices[0]
+    assert choice.finish_reason == "tool_calls"
+    assert choice.message.content is None
+    (call,) = choice.message.tool_calls
+    assert call.id.startswith("call_")
+    assert call.function.name == "Ticket"
+    assert call.function.parsed_arguments == EXPECTED
+
+
+def test_required_with_one_tool(client):
+    body = tool_body(Ticket.model_json_schema(), tool_choice="required")
+    response = client.post("/v1/chat/completions", json=body).json()
+    call = response["choices"][0]["message"]["tool_calls"][0]
+    assert call["function"]["name"] == "triage"
+    assert json.loads(call["function"]["arguments"]) == EXPECTED.model_dump(mode="json")
+
+
+def test_content_is_compact_json_in_property_order(client):
+    schema = {
+        "type": "object",
+        "properties": {
+            "z": {"type": "boolean"},
+            "kind": {"const": "ticket"},
+            "a": {"enum": ["x", "y"]},
+        },
+    }
+    response = client.post("/v1/chat/completions", json=schema_body(schema))
+    content = response.json()["choices"][0]["message"]["content"]
+    assert content == '{"z":true,"kind":"ticket","a":"x"}'
+
+
+def test_answers_equal_systemone(client):
+    """The questions the endpoint asks, answered by /v1/systemone, give the same
+    probabilities, also with fixed ones the fake backend does not order."""
+    body = schema_body(Ticket.model_json_schema())
+    response = client.post("/v1/chat/completions", json=body).json()
+    assert response["decision"] == systemone(client, body)
+    assert set(response["decision"]["answers"]) == {
+        "team", "priority", "urgent", "severity", "customer.tier"
+    }  # fmt: skip
+
+
+# -- the request ----------------------------------------------------------------
+
+
+def test_instructions_placement():
+    body = schema_body(Ticket.model_json_schema())
+    request = read_chat(body).body
+    assert request["state"] == "Stripe is down"
+    assert request["questions"]["team"]["instructions"] == (
+        "You triage support tickets.\n\nTriage the ticket.\n\nWhich team?"
+    )
+    assert request["questions"]["customer.tier"] == {
+        "type": "choice",
+        "instructions": "You triage support tickets.\n\nTriage the ticket.\n\nTier",
+        "criteria": {"free": None, "pro": None},
+    }
+
+
+def test_state_placement():
+    body = schema_body(Ticket.model_json_schema(), **{PLACEMENT_FIELD: "state"})
+    request = read_chat(body).body
+    assert request["state"] == MESSAGES
+    assert request["questions"]["team"]["instructions"] == "Triage the ticket.\n\nWhich team?"
+    error = read_error(schema_body(Ticket.model_json_schema(), **{PLACEMENT_FIELD: "x"}))
+    assert error.param == PLACEMENT_FIELD
+
+
+def test_several_messages_are_a_json_list():
+    messages = [
+        {"role": "developer", "content": [{"type": "text", "text": "Be careful."}]},
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": None},
+        {"role": "user", "content": [{"type": "text", "text": "A"}, {"type": "text", "text": "B"}]},
+    ]
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+    request = read_chat({**schema_body(schema), "messages": messages}).body
+    assert request["state"] == [
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": ""},
+        {"role": "user", "content": "A\nB"},
+    ]
+    assert request["questions"]["ok"] == {"type": "noul", "instructions": "Be careful."}
+
+
+def test_images_in_order():
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": PNG}},
+                {"type": "text", "text": "Is this broken?"},
+                {"type": "image_url", "image_url": {"url": PNG + "#2", "detail": "low"}},
+            ],
+        }
+    ]
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+    request = read_chat({**schema_body(schema), "messages": messages}).body
+    assert request["state"] == "Is this broken?"
+    assert request["images"] == [PNG, PNG + "#2"]
+
+
+def read_error(body):
+    with pytest.raises(Exception) as caught:
+        read_chat(body)
+    return caught.value
+
+
+# -- refusals -------------------------------------------------------------------
+
+FLAG = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+FREE = {"type": "object", "properties": {"ok": {"type": "boolean"}, "note": {"type": "string"}}}
+
+
+@pytest.mark.parametrize(
+    ("body", "param", "words"),
+    [
+        (schema_body(FREE), "response_format.json_schema.schema.properties.note", "free text"),
+        (tool_body(FREE), "tools.0.function.parameters.properties.note", "free text"),
+        (
+            schema_body({"type": "array", "items": FLAG}),
+            "response_format.json_schema.schema",
+            "top level",
+        ),
+        ({"messages": MESSAGES}, "response_format", "JSON schema"),
+        ({"messages": MESSAGES, "response_format": {"type": "json_object"}}, "response_format", ""),
+        ({"messages": MESSAGES, "response_format": {"type": "text"}}, "response_format", ""),
+        ({"messages": MESSAGES, "response_format": {"type": "xml"}}, "response_format.type", ""),
+        (
+            {"messages": MESSAGES, "response_format": {"type": "json_schema", "json_schema": {}}},
+            "response_format.json_schema.schema",
+            "no schema",
+        ),
+        (tool_body(FLAG, tool_choice="auto"), "response_format", "JSON schema"),
+        (tool_body(FLAG, tool_choice="none"), "response_format", "JSON schema"),
+        (
+            tool_body(FLAG, response_format=schema_body(FLAG)["response_format"]),
+            "tool_choice",
+            "both",
+        ),
+        (
+            tool_body(FLAG, tool_choice={"type": "function", "function": {"name": "other"}}),
+            "tool_choice.function.name",
+            "'other'",
+        ),
+        (
+            {
+                **tool_body(FLAG),
+                "tools": [tool_body(FLAG)["tools"][0]] * 2,
+                "tool_choice": "required",
+            },
+            "tool_choice",
+            "2 function tools",
+        ),
+        (tool_body(FLAG, tools=[{"type": "web_search"}]), "tools.0.type", "function tools"),
+        (tool_body(FLAG, tool_choice="sometimes"), "tool_choice", ""),
+        (schema_body(FLAG, n=2), "n", "n = 1"),
+        (schema_body(FLAG, stream=True), "stream", "not supported yet"),
+        (schema_body(FLAG, model=3), "model", ""),
+        (schema_body(FLAG, messages=[]), "messages", "non-empty"),
+        (schema_body(FLAG, messages="hi"), "messages", "non-empty"),
+        (schema_body(FLAG, messages=["hi"]), "messages.0", "object"),
+        (schema_body(FLAG, messages=[{"role": "robot", "content": "x"}]), "messages.0.role", ""),
+        (
+            schema_body(FLAG, messages=[*MESSAGES, {"role": "tool", "content": "x"}]),
+            "messages.2",
+            "tool results",
+        ),
+        (
+            schema_body(
+                FLAG,
+                messages=[{"role": "assistant", "content": None, "tool_calls": [{"id": "c"}]}],
+            ),
+            "messages.0.tool_calls",
+            "tool calls",
+        ),
+        (
+            schema_body(
+                FLAG,
+                messages=[
+                    {"role": "user", "content": [{"type": "input_audio", "input_audio": {}}]}
+                ],
+            ),
+            "messages.0.content.0",
+            "'input_audio' parts",
+        ),
+        (
+            schema_body(
+                FLAG,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "see"},
+                            {"type": "image_url", "image_url": {"url": "https://x.org/a.png"}},
+                        ],
+                    }
+                ],
+            ),
+            "messages.0.content.1",
+            "data URL",
+        ),
+        (schema_body(FLAG, messages=[{"role": "user", "content": 3}]), "messages.0.content", ""),
+    ],
+)
+def test_refusals_name_the_field(client, body, param, words):
+    error = refusal(client, body)
+    assert error["param"] == param
+    assert words in error["message"]
+
+
+def test_the_sdk_reads_a_refusal(sdk):
+    class Note(BaseModel):
+        text: str
+
+    with pytest.raises(openai.BadRequestError) as caught:
+        sdk.chat.completions.parse(model="gpt-4o", messages=MESSAGES, response_format=Note)
+    assert caught.value.param == "response_format.json_schema.schema.properties.text"
+    assert caught.value.status_code == 400
+
+
+def test_bodies_that_are_not_requests(client):
+    response = client.post("/v1/chat/completions", content=b"{not json")
+    assert response.status_code == 400
+    assert refusal(client, ["a list"])["message"] == "the request body must be a JSON object"
+
+
+def test_model_limits_are_checked_before_loading(tmp_path):
+    loads = []
+    folders = [
+        write_model(tmp_path / "fake"),
+        write_model(tmp_path / "small", max_choice_options=2, max_score_levels=2),
+    ]
+
+    def load(spec):
+        loads.append(spec.name)
+        return DecisionModel(FakeBackend(name=spec.name, max_choice_options=2, max_score_levels=2))
+
+    pool = ModelPool(discover(folders), default="fake", budget=10**9, load=load)
+    with TestClient(create_app(pool)) as client:
+        assert loads == ["fake"]  # the default model, at startup
+        error = refusal(client, schema_body(Ticket.model_json_schema(), model="small"))
+        assert error["param"] == "response_format.json_schema.schema.properties.severity"
+        assert error["message"] == "3 levels; this model takes at most 2 levels per question"
+        assert loads == ["fake"]
+        # Read from the folder: the default model's has no limits, its backend
+        # does; the backend refuses when it answers, naming the field all the same.
+        error = refusal(client, schema_body(Ticket.model_json_schema()))
+        assert error["param"] == "response_format.json_schema.schema.properties.severity"
+
+
+def test_the_models_refusal_names_the_field(tmp_path):
+    """What the model refuses when it answers (here: images, for a text-only
+    model) names the part of the request it is about."""
+    with TestClient(create_app(pool_of(tmp_path))) as client:
+        messages = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": PNG}}]}]
+        error = refusal(client, schema_body(FLAG, messages=messages))
+        assert error["param"] == "messages.0.content.0"
+        assert error["code"] == "unsupported_media"
+
+
+def test_truncation_header(tmp_path):
+    with TestClient(create_app(pool_of(tmp_path, max_input_tokens=1))) as client:
+        response = client.post("/v1/chat/completions", json=schema_body(FLAG))
+        assert response.status_code == 200
+        assert response.headers[TRUNCATED_HEADER] == "true"
+        assert response.json()["decision"]["model"] == "fake"
+
+
+# -- key, log, models -------------------------------------------------------------
+
+
+def test_the_key_and_the_log(tmp_path):
+    answered = []
+    gpu = Gpu(pool_of(tmp_path))
+    app = FastAPI(lifespan=gpu_lifespan(gpu))
+    add_jev_api(app, gpu, api_key="secret", on_answer=answered.append)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json=schema_body(FLAG))
+        assert response.status_code == 401
+        assert response.json()["error"]["type"] == "authentication_error"
+        sdk = openai.OpenAI(base_url="http://testserver/v1", api_key="secret", http_client=client)
+        completion = sdk.chat.completions.create(**schema_body(FLAG))
+        assert completion.choices[0].message.content == '{"ok":true}'
+        assert [item.model for item in answered] == ["fake"]
+
+
+def test_models_for_both_sdks(client, sdk):
+    from typesafe_sdk import ListModelsResponse
+
+    assert [model.id for model in sdk.models.list()] == ["fake"]
+    model = sdk.models.retrieve("fake")
+    assert (model.id, model.object, model.owned_by) == ("fake", "model", "mlx-decision")
+    with pytest.raises(openai.NotFoundError) as caught:
+        sdk.models.retrieve("gpt-4o")
+    assert caught.value.code == "model_not_found"
+    body = client.get("/v1/models").text
+    assert [model.name for model in ListModelsResponse.model_validate_json(body).models] == ["fake"]
+
+
+def test_a_tiny_model_answers_through_the_sdk(tmp_path):
+    """A real model (tiny Clef): the SDK's typed object, and the same answers as
+    /v1/systemone."""
+    from tiny_models import write_clef
+
+    folder = write_clef(tmp_path / "tiny-clef")
+    pool = ModelPool(discover([folder]), budget=10**10)
+    with TestClient(create_app(pool)) as client:
+        sdk = openai.OpenAI(base_url="http://testserver/v1", api_key="x", http_client=client)
+        completion = sdk.chat.completions.parse(
+            model="tiny-clef", messages=MESSAGES, response_format=Ticket
+        )
+        parsed = completion.choices[0].message.parsed
+        assert isinstance(parsed, Ticket)
+        decision = completion.model_extra["decision"]
+        body = schema_body(openai.lib._pydantic.to_strict_json_schema(Ticket))
+        assert decision == systemone(client, body)
+        # The typed object holds each question's top answer.
+        team = decision["answers"]["team"]
+        assert parsed.team == team["choice"]
+        severity = decision["answers"]["severity"]["probabilities"]
+        assert parsed.severity == 1 + int(max(severity, key=severity.__getitem__))
+        assert parsed.urgent == (decision["answers"]["urgent"]["noul"] >= 0.5)

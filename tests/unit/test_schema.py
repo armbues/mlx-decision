@@ -437,3 +437,15 @@ def test_at_puts_the_callers_path_first():
     assert error.param == "response_format.json_schema.schema.properties.s"
     assert at(prefix, refused({"type": "boolean"})).param == prefix
     assert at("", DecisionError("x", param="")).param is None
+
+
+def test_strict_schema_from_the_openai_sdk():
+    openai = pytest.importorskip("openai")
+    from openai.lib._pydantic import to_strict_json_schema
+
+    strict = read_schema(to_strict_json_schema(Ticket))
+    plain = read_schema(Ticket.model_json_schema())
+    assert strict.questions == plain.questions
+    assert [item.path for item in strict.fields] == [item.path for item in plain.fields]
+    tool = openai.pydantic_function_tool(Ticket)["function"]["parameters"]
+    assert read_schema(tool).questions == plain.questions

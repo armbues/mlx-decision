@@ -481,6 +481,26 @@ def test_runs_and_api_answers_record_their_speed(studio):
         assert time.monotonic() < deadline, "the API's answer was not recorded"
         time.sleep(0.01)
     assert speed_records(studio)[-1]["source"] == "api"
+    response = studio.post("/v1/chat/completions", json=CHAT)
+    assert response.status_code == 200
+    while len(speed_records(studio)) < 3:
+        assert time.monotonic() < deadline, "the OpenAI API's answer was not recorded"
+        time.sleep(0.01)
+    assert speed_records(studio)[-1]["source"] == "api"
+
+
+# A Chat Completions request for the OpenAI API's structured output.
+CHAT = {
+    "model": "fake",
+    "messages": [{"role": "user", "content": "Stripe is down"}],
+    "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "triage",
+            "schema": {"type": "object", "properties": {"urgent": {"type": "boolean"}}},
+        },
+    },
+}
 
 
 def test_busy_gives_503_with_retry_after(studio):
@@ -489,6 +509,7 @@ def test_busy_gives_503_with_retry_after(studio):
     for response in (
         run(studio),
         studio.post("/v1/systemone", json={**BODY, "model": "fake"}),
+        studio.post("/v1/chat/completions", json=CHAT),
     ):
         assert response.status_code == 503
         assert response.headers["retry-after"] == "10"

@@ -63,7 +63,7 @@ all = ["mlx-decision[mcp,training]"]
 server = []
 web = []
 images = []
-dev = ["mlx-decision[all]", "pytest", "pyte", "playwright", "ruff", "build", "twine"]
+dev = ["mlx-decision[all]", "pytest", "pyte", "playwright", "ruff", "build", "twine", "openai"]
 
 [project.urls]
 Homepage = "https://github.com/armbues/mlx-decision"

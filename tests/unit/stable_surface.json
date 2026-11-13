@@ -1564,7 +1564,13 @@
   "/health": {
    "GET": true
   },
+  "/v1/chat/completions": {
+   "POST": true
+  },
   "/v1/models": {
+   "GET": true
+  },
+  "/v1/models/{model_id}": {
    "GET": true
   },
   "/v1/systemone": {
@@ -1770,7 +1776,9 @@
    "release_date": true
   },
   "models": {
-   "models": true
+   "data": true,
+   "models": true,
+   "object": true
   }
  }
 }
