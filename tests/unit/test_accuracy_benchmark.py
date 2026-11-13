@@ -244,3 +244,53 @@ def test_the_boards_reference_predictions():
     assert uniform == [0.2765, 0.4445, 0.2382, 0.045]
     prior = scored(lambda c, q, g: {o: counts[(c["workflow"], q)][o] for o in g["probabilities"]})
     assert prior == [0.4815, 0.4174, 0.1973, 0.0367]
+
+
+OPENAI_EXAMPLES = [
+    {
+        "state": "How far is it from Denver to Aspen ?",
+        "questions": {
+            "answer_type": {
+                "type": "choice",
+                "instructions": "What kind of answer?",
+                "criteria": {"numeric": "A number", "entity": "A thing", "bare": None},
+            }
+        },
+    },
+    {
+        "state": {"premise": "It rains.", "hypothesis": "It is wet."},
+        "questions": {
+            "sentiment": {
+                "type": "score",
+                "instructions": "How positive?",
+                "criteria": ["Bad", "Good"],
+            }
+        },
+    },
+    {
+        "state": "you idiot",
+        "questions": {
+            "offensive": {
+                "type": "noul",
+                "instructions": "Offensive?",
+                "criteria": {"true": "Insults", "false": "No insults"},
+            }
+        },
+    },
+    {"state": "x", "questions": {"plain": {"type": "noul", "instructions": "Yes?"}}},
+]
+
+
+@pytest.mark.parametrize("example", OPENAI_EXAMPLES)
+def test_via_openai_asks_the_same_question(example):
+    """The endpoint rebuilds the question the body holds (an object state
+    becomes its JSON text)."""
+    request = ab.request_for(example, "openai")
+    assert request["questions"] == example["questions"]
+    state = example["state"]
+    assert request["state"] == (state if isinstance(state, str) else json.dumps(state))
+
+
+def test_via_systemone_is_the_body():
+    example = OPENAI_EXAMPLES[0]
+    assert ab.request_for(example, "systemone") == ab.wire(example)

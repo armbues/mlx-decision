@@ -3,6 +3,7 @@
 usage:
   python scripts/accuracy_benchmark.py local --datasets DIR --model MODEL --out FILE
       [--suite coverage|classic|typed-decisions] [--benchmarks NAME,...] [--samples N]
+      [--via systemone|openai]
   python scripts/accuracy_benchmark.py report RESULTS [RESULTS ...]
 
 Three suites of benchmarks:
@@ -29,6 +30,14 @@ Three suites of benchmarks:
 
 ``--samples N`` answers a fixed-seed sample of each benchmark instead (of
 the whole split, or of 500). ``--benchmarks`` picks some of the suite.
+
+``--via`` asks each example the way a client of the server's OpenAI API
+would (coverage and classic suites): the question's instructions as the
+system message, the state as the user message (an object as its JSON
+text), and a schema of one property (a choice's options and a score's
+levels as consts with their criteria as descriptions, a yes/no
+question as the consts true and false), read by the endpoint's own code.
+``systemone`` (the default) sends the request body as it is.
 
 DIR holds the splits saved with the ``datasets`` library (not a
 dependency of this package; ``pip install datasets``) as ``DIR/<org>/<name>``:
@@ -328,6 +337,68 @@ def wire(example: dict) -> dict:
     return {"state": example["state"], "questions": example["questions"]}
 
 
+VIA = ("systemone", "openai")
+
+
+def openai_body(example: dict) -> dict:
+    """The example as a Chat Completions request with a one-property schema."""
+    ((question_id, question),) = example["questions"].items()
+    messages = []
+    if question.get("instructions") not in (None, ""):
+        messages.append({"role": "system", "content": text_of(question["instructions"])})
+    messages.append({"role": "user", "content": text_of(example["state"])})
+    schema = {
+        "type": "object",
+        "properties": {question_id: openai_property(question)},
+        "required": [question_id],
+        "additionalProperties": False,
+    }
+    return {
+        "model": "default",
+        "messages": messages,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "answer", "schema": schema, "strict": True},
+        },
+    }
+
+
+def openai_property(question: dict) -> dict:
+    kind, criteria = question["type"], question.get("criteria")
+    if kind == "choice":
+        return {"type": "string", "oneOf": [const(o, d) for o, d in criteria.items()]}
+    if kind == "score":
+        return {"type": "integer", "oneOf": [const(i, d) for i, d in enumerate(criteria)]}
+    if not criteria:
+        return {"type": "boolean"}
+    return {
+        "type": "boolean",
+        "oneOf": [const(True, criteria.get("true")), const(False, criteria.get("false"))],
+    }
+
+
+def const(value, description) -> dict:
+    return (
+        {"const": value}
+        if description is None
+        else {"const": value, "description": text_of(description)}
+    )
+
+
+def text_of(value) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def request_for(example: dict, via: str) -> dict:
+    """The ``/v1/systemone`` body answered for an example: as it is, or what the
+    OpenAI endpoint makes of the example sent as an OpenAI request."""
+    if via == "systemone":
+        return wire(example)
+    from mlx_decision.openai_api import read_chat
+
+    return read_chat(openai_body(example)).body
+
+
 def write(path: Path, results: dict) -> None:
     results["updated"] = datetime.now().isoformat(timespec="seconds")
     partial = path.with_name(path.name + ".partial")
@@ -341,6 +412,9 @@ def start_results(args, model, names: list[str]) -> dict:
 
     info = model.info()
     key = {"suite": args.suite, "samples": args.samples, "model": model.name}
+    # Kept only when not the default, so earlier results files resume as before.
+    via = getattr(args, "via", "systemone")
+    key["via"] = None if via == "systemone" else via
     if args.out.exists():
         results = json.loads(args.out.read_text())
         found = {k: results.get(k) for k in key}
@@ -366,7 +440,9 @@ def start_results(args, model, names: list[str]) -> dict:
     return results
 
 
-def answer_all(model, name: str, examples: list[dict], results: dict, out: Path) -> None:
+def answer_all(
+    model, name: str, examples: list[dict], results: dict, out: Path, via: str = "systemone"
+) -> None:
     """Ask every example not answered yet; refusals are records too."""
     from mlx_decision.errors import DecisionError
 
@@ -377,7 +453,7 @@ def answer_all(model, name: str, examples: list[dict], results: dict, out: Path)
     for count, example in enumerate(todo, 1):
         tick = time.perf_counter()
         try:
-            result = model.decide_request(wire(example))
+            result = model.decide_request(request_for(example, via))
         except DecisionError as error:
             # Refused (e.g. an option too long for strict encoding): counted as wrong,
             # left out of the calibration error.
@@ -519,6 +595,8 @@ def local(args) -> None:
     from mlx_decision.errors import DecisionError
 
     names = benchmark_names(args)
+    if args.via != "systemone" and args.suite in CASE_SUITES:
+        raise SystemExit("--via takes the coverage and classic suites (one question per example)")
     model = mlx_decision.load(args.model)
     results = start_results(args, model, names)
     try:
@@ -533,7 +611,7 @@ def local(args) -> None:
             if SUITES[args.suite][name].cases:
                 answer_cases(model, name, examples, results, args.out)
             else:
-                answer_all(model, name, examples, results, args.out)
+                answer_all(model, name, examples, results, args.out, args.via)
     finally:
         write(args.out, results)
 
@@ -612,6 +690,10 @@ def case_report(paths: list[str], runs: list[dict], as_json: bool):
     return "\n".join(lines)
 
 
+def label(run: dict) -> str:
+    return f"{run['model']} ({run['via']})" if run.get("via") else run["model"]
+
+
 def example_report(paths: list[str], runs: list[dict], as_json: bool):
     """The coverage and classic runs: one table, a column per run."""
     names = [name for suite, items in SUITES.items() if suite not in CASE_SUITES for name in items]
@@ -619,6 +701,7 @@ def example_report(paths: list[str], runs: list[dict], as_json: bool):
     table = [
         {
             "model": run["model"],
+            "via": run.get("via") or "systemone",
             "file": path,
             "benchmarks": {
                 name: "n/a"
@@ -635,7 +718,7 @@ def example_report(paths: list[str], runs: list[dict], as_json: bool):
         return table
     lines = [
         "| Benchmark | "
-        + " | ".join(f"{run['model']}: acc / macro-F1 / ECE (n)" for run in runs)
+        + " | ".join(f"{label(run)}: acc / macro-F1 / ECE (n)" for run in runs)
         + " |",
         "|---|" + "---|" * len(runs),
     ]
@@ -683,6 +766,9 @@ def main() -> None:
     add_dataset_options(local_parser)
     local_parser.add_argument("--model", required=True, help="model folder or Hub repo id")
     local_parser.add_argument("--out", type=Path, required=True, help="results file (JSON)")
+    local_parser.add_argument(
+        "--via", choices=VIA, default="systemone", help="how each example is sent (see above)"
+    )
     report_parser = commands.add_parser("report", help="Markdown table of result files")
     report_parser.add_argument("results", nargs="+", help="result files from local")
     report_parser.add_argument("--json", action="store_true", help="the metrics as JSON")

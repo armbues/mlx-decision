@@ -468,3 +468,21 @@ def test_a_single_schema_in_anyof_or_oneof():
     assert read.questions["size"] == Score(criteria=["1", "2"])
     error = refused(obj(n={"anyOf": [{"type": "string"}]}))
     assert (error.param, error.message.startswith("free text")) == ("properties.n", True)
+
+
+def test_boolean_consts_with_descriptions_are_noul_criteria():
+    schema = obj(
+        offensive={
+            "oneOf": [
+                {"const": True, "description": "It insults or threatens"},
+                {"const": False, "description": "It does not"},
+            ]
+        },
+        half={"anyOf": [{"const": False, "description": "No"}, {"const": True}]},
+    )
+    read = read_schema(schema)
+    assert read.questions["offensive"] == Noul(
+        criteria={"true": "It insults or threatens", "false": "It does not"}
+    )
+    assert read.questions["half"] == Noul(criteria={"false": "No"})
+    assert read.find("offensive").options == {"true": True, "false": False}

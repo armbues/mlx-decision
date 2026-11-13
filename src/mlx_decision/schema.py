@@ -6,7 +6,8 @@ every field takes one of a few known values:
 
 - a string ``enum``, or ``oneOf`` / ``anyOf`` of string ``const``\\ s: a choice
   (a ``const``'s ``description`` is the option's criteria);
-- a boolean: a noul;
+- a boolean (or ``oneOf`` / ``anyOf`` of the ``const``\\ s true and false,
+  their descriptions the criteria): a noul;
 - an integer with ``minimum`` and ``maximum`` (exclusive bounds taken in), an
   integer ``enum`` of consecutive values, or ``oneOf`` / ``anyOf`` of
   consecutive integer ``const``\\ s: a score whose levels are those values in
@@ -460,7 +461,10 @@ class _Reader:
                 [str(value) if criteria is None else criteria for value, criteria in ordered],
             )
         if all(isinstance(value, bool) for value in seen):
-            return self.ask(path, names, Noul(instructions=instructions), _BOOLEAN)
+            # true and false consts with descriptions: the noul's criteria.
+            described = {str(value).lower(): text for value, text in values if text is not None}
+            question = Noul(instructions=instructions, criteria=described or None)
+            return self.ask(path, names, question, _BOOLEAN)
         raise DecisionError(
             "only text values (a choice), consecutive whole numbers (a score) or "
             "true and false are answered, not a mix or other values",

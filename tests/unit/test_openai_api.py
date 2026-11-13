@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from fake_backend import FakeBackend, write_model
 from mlx_decision import DecisionError, DecisionModel
 from mlx_decision.gpu import Gpu
-from mlx_decision.openai_api import PLACEMENT_FIELD, read_chat, read_responses
+from mlx_decision.openai_api import read_chat, read_responses
 from mlx_decision.pool import ModelPool, discover
 from mlx_decision.server import TRUNCATED_HEADER, add_jev_api, create_app, gpu_lifespan
 
@@ -181,7 +181,7 @@ def test_answers_equal_systemone(client):
 # -- the request ----------------------------------------------------------------
 
 
-def test_instructions_placement():
+def test_task_text_before_each_questions_instructions():
     body = schema_body(Ticket.model_json_schema())
     request = read_chat(body).body
     assert request["state"] == "Stripe is down"
@@ -195,13 +195,13 @@ def test_instructions_placement():
     }
 
 
-def test_state_placement():
-    body = schema_body(Ticket.model_json_schema(), **{PLACEMENT_FIELD: "state"})
-    request = read_chat(body).body
-    assert request["state"] == MESSAGES
+def test_task_text_in_a_user_message_stays_in_the_state():
+    """Only system and developer messages are task text: a client that wants
+    the task in the state sends it as a user message."""
+    messages = [{"role": "user", "content": "You triage support tickets. Stripe is down"}]
+    request = read_chat(schema_body(Ticket.model_json_schema(), messages=messages)).body
+    assert request["state"] == "You triage support tickets. Stripe is down"
     assert request["questions"]["team"]["instructions"] == "Triage the ticket.\n\nWhich team?"
-    error = read_error(schema_body(Ticket.model_json_schema(), **{PLACEMENT_FIELD: "x"}))
-    assert error.param == PLACEMENT_FIELD
 
 
 def test_several_messages_are_a_json_list():
@@ -570,11 +570,6 @@ def test_responses_input_items():
     assert (
         request["questions"]["ok"]["instructions"] == "You triage support tickets.\n\nBe careful."
     )
-    # The state placement: instructions are a system message in the state.
-    request = read_responses({**body, PLACEMENT_FIELD: "state"}).body
-    assert request["state"][0] == {"role": "system", "content": "You triage support tickets."}
-    assert len(request["state"]) == 5
-    assert "instructions" not in request["questions"]["ok"]
     # A string input is the state as it is.
     assert read_responses(responses_body(FLAG)).body["state"] == "Stripe is down"
 
@@ -955,7 +950,7 @@ def test_a_forced_functions_description_is_task_text():
     )
     responses = responses_tool_body(parameters)
     responses["tools"][0]["description"] = "Triage a ticket."
-    request = read_responses({**responses, PLACEMENT_FIELD: "state"}).body
+    request = read_responses(responses).body
     assert request["questions"]["ok"]["instructions"] == "Triage a ticket.\n\nOK?"
     # Said once when the parameters carry it too (the OpenAI SDK's tools).
     tool = openai.pydantic_function_tool(Ticket)

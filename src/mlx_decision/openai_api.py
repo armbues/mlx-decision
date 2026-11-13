@@ -32,14 +32,6 @@ from .types import Answer, NoulAnswer
 
 logger = logging.getLogger(__name__)
 
-# Where the task text (system and developer messages, the schema's
-# description) goes: before every question's instructions, or into the state
-# with the rest of the conversation.
-PLACEMENTS = ("instructions", "state")
-DEFAULT_PLACEMENT = "instructions"
-# An undocumented request field that picks the placement, for measuring both.
-PLACEMENT_FIELD = "mlx_decision_placement"
-
 OWNER = "mlx-decision"
 TASK_ROLES = ("system", "developer")
 CONVERSATION_ROLES = ("user", "assistant")
@@ -154,9 +146,6 @@ def _refuse_common(body: Mapping[str, Any]) -> None:
     model = body.get("model")
     if model is not None and not isinstance(model, str):
         raise DecisionError("model must be a string", param="model")
-    placement = body.get(PLACEMENT_FIELD, DEFAULT_PLACEMENT)
-    if placement not in PLACEMENTS:
-        raise DecisionError(f"expected one of {', '.join(PLACEMENTS)}", param=PLACEMENT_FIELD)
     top = body.get("top_logprobs")
     if top is not None and (
         not isinstance(top, int) or isinstance(top, bool) or not 0 <= top <= MAX_TOP_LOGPROBS
@@ -429,14 +418,13 @@ def _translate(
         read = read_schema(schema)
     except DecisionError as error:
         raise at(schema_param, error) from None
-    from_function = [described] if described and described != read.description else []
-    placement = body.get(PLACEMENT_FIELD, DEFAULT_PLACEMENT)
-    if placement == "instructions":
-        task = [m["content"] for m in conversation.messages if m["role"] in TASK_ROLES]
-        task.extend(from_function)
-        state = _state([m for m in conversation.messages if m["role"] in CONVERSATION_ROLES])
-    else:
-        task, state = from_function, _state(conversation.messages)
+    # The task text goes before every question's instructions, the rest of
+    # the conversation is the state: for a system and a user message, the
+    # request /v1/systemone gets with those as instructions and state.
+    task = [m["content"] for m in conversation.messages if m["role"] in TASK_ROLES]
+    if described and described != read.description:
+        task.append(described)
+    state = _state([m for m in conversation.messages if m["role"] in CONVERSATION_ROLES])
     questions = read.body_questions(join_text(task))
     request: dict[str, Any] = {"state": state, "questions": questions}
     if conversation.images:
