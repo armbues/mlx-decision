@@ -120,8 +120,12 @@ as paths or bytes, and the load options of each family.
 
 **Server.** `mlx-decision server -m MODEL` serves an API compatible with
 TypeSafe AI's [Jev](https://typesafe.ai), so clients written for it,
-such as its Python SDK, work by changing the base URL. One server can
-hold several models within a memory budget and pick one per request.
+such as its Python SDK, work by changing the base URL. It also answers
+the OpenAI API's structured output (Chat Completions and Responses, the
+OpenAI SDK's `parse`, Instructor, pydantic-ai, LangChain) when the
+schema is one a decision model fills: choices, yes/no, bounded integers.
+One server can hold several models within a memory budget and pick one
+per request.
 [docs/SERVER.md](https://github.com/armbues/mlx-decision/blob/main/docs/SERVER.md)
 
 **MCP.** `mlx-decision mcp -m MODEL` gives AI agents a `decide` tool over

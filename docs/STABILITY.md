@@ -44,7 +44,10 @@ among several models, images as data URLs in `images` or in the state
 `X-MLX-Decision-Truncated` header, zstd-compressed bodies, and the
 API key as `Authorization: Bearer KEY`. The OpenAI API's structured
 output, `POST /v1/chat/completions`, `POST /v1/responses` and
-`GET /v1/models/{model_id}`, is stable in the shapes the OpenAI SDK reads, plus the `decision` field.
+`GET /v1/models/{model_id}`, is stable in the shapes the OpenAI SDK reads,
+plus the `decision` field, with the schema rules and messages as
+[SERVER.md](SERVER.md#openai-api) describes them (a schema refused today
+may be answered later; one answered is not refused).
 
 **MCP.** The `decide` tool and its arguments (a request body) and the
 shape of its result.

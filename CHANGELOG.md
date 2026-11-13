@@ -10,6 +10,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The OpenAI API's structured output on `server` and the Studio:
+  `POST /v1/chat/completions` and `POST /v1/responses` answer a JSON
+  schema (in `response_format` / `text.format`, or as a forced function
+  call) whose fields a decision model can fill: string enums and consts
+  as choices (a const's description as its criteria), booleans as yes/no
+  questions, bounded or consecutive integers as scores, single values
+  filled, nested objects field by field. The system and developer
+  messages go before each question's instructions, the user and
+  assistant messages are the state; images as data URLs. Anything else
+  (free text, numbers, lists, nullable fields, no schema) is refused
+  with `400` naming the field. The response carries the answer in the
+  schema's shape, `decision` with every probability, logprobs per
+  answered value on request, and streams. The OpenAI SDK's `parse` and
+  `stream` helpers, Instructor, pydantic-ai and LangChain return the
+  typed object in every mode that sends a schema. `GET /v1/models` also
+  answers in OpenAI's shape, and `GET /v1/models/{id}` is new. The
+  Studio's Get Code has an OpenAI SDK tab (the questions as a pydantic
+  class).
+- `model.decide(state, Cls)` takes a pydantic class and returns an
+  instance of it (`with_result=True`: the instance and the `Result`),
+  with the same rules; a field it cannot answer raises `DecisionError`
+  naming it.
 - The GLiDE family: Fastino's `fastino/GLiDE-9B`, `GLiDE-2B` and
   `GLiDE-0.8B` (text only, Fastino Community License) through the same
   API, `run`, `chat`, `server`, `mcp`, `benchmark`, `training` and the

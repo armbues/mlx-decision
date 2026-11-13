@@ -1186,6 +1186,10 @@ def server(
 ) -> None:
     """Serve models over HTTP (Jev-compatible API: POST /v1/systemone).
 
+    Also the OpenAI API's structured output (POST /v1/chat/completions and
+    /v1/responses) for JSON schemas a decision model can fill: choices,
+    yes/no, bounded integers.
+
     The request's "model" field picks the model. Models load on their first
     request (the default model at startup) and are unloaded, least recently
     used first, when the next one would exceed the memory budget.
@@ -1292,7 +1296,8 @@ def web(
     """Open the Studio in the browser: the Playground, and the Jev API as server has it.
 
     One process serves the Studio's pages and the Jev-compatible API
-    (POST /v1/systemone) with one model pool. Models: those -m or the
+    (POST /v1/systemone; also OpenAI's structured output) with one model
+    pool. Models: those -m or the
     config file names, the Studio's own in the workspace's models/ and the
     known families' downloads in the Hugging Face cache.
     """
@@ -1385,6 +1390,7 @@ def web(
         )
     typer.echo(f"workspace: {app.state.workspace.root}", err=True)
     typer.echo(f"Jev API: {home_address}/v1/systemone", err=True)
+    typer.echo(f"OpenAI API (structured output): {home_address}/v1", err=True)
     if api_key:
         typer.echo("API key required on /v1/*", err=True)
         if not is_loopback(host):

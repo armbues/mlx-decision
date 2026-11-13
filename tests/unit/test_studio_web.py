@@ -279,6 +279,7 @@ def test_web_serves_the_studio(web, tmp_path):
     assert f"/?token={token}" in result.stderr
     assert browser.endswith(f"/?token={token}")
     assert "Jev API: http://127.0.0.1:" in result.stderr
+    assert "OpenAI API (structured output): http://127.0.0.1:" in result.stderr
     [sock] = served.ran_with
     assert sock.fileno() == -1  # closed after the server ran
 

@@ -119,7 +119,7 @@ Fields with defaults are answered too. A field a decision model cannot
 answer (free text, other numbers, lists, `Optional` fields, more options
 or levels than the model takes) raises `DecisionError` before anything
 is answered, with `param` the field's dotted name. The same rules serve
-the server's OpenAI API.
+the server's [OpenAI API](SERVER.md#openai-api).
 
 ## Results and errors
 
