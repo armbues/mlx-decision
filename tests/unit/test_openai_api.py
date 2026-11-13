@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 
 from fake_backend import FakeBackend, write_model
-from mlx_decision import DecisionModel
+from mlx_decision import DecisionError, DecisionModel
 from mlx_decision.gpu import Gpu
 from mlx_decision.openai_api import PLACEMENT_FIELD, read_chat, read_responses
 from mlx_decision.pool import ModelPool, discover
@@ -247,6 +247,7 @@ def read_error(body):
 # -- refusals -------------------------------------------------------------------
 
 FLAG = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+OTHER = {"type": "object", "properties": {"other": {"type": "boolean"}}}
 FREE = {"type": "object", "properties": {"ok": {"type": "boolean"}, "note": {"type": "string"}}}
 
 
@@ -272,9 +273,9 @@ FREE = {"type": "object", "properties": {"ok": {"type": "boolean"}, "note": {"ty
         (tool_body(FLAG, tool_choice="auto"), "response_format", "JSON schema"),
         (tool_body(FLAG, tool_choice="none"), "response_format", "JSON schema"),
         (
-            tool_body(FLAG, response_format=schema_body(FLAG)["response_format"]),
+            tool_body(FLAG, response_format=schema_body(OTHER)["response_format"]),
             "tool_choice",
-            "both",
+            "different schemas",
         ),
         (
             tool_body(FLAG, tool_choice={"type": "function", "function": {"name": "other"}}),
@@ -589,7 +590,11 @@ def test_responses_input_items():
         ({"input": "x", "text": {"format": {"type": "json_schema"}}}, "text.format.schema", ""),
         ({"input": "x", "text": "json"}, "text", ""),
         (responses_tool_body(FLAG, tool_choice="auto"), "text.format", "JSON schema"),
-        (responses_tool_body(FLAG, text=responses_body(FLAG)["text"]), "tool_choice", "both"),
+        (
+            responses_tool_body(FLAG, text=responses_body(OTHER)["text"]),
+            "tool_choice",
+            "different schemas",
+        ),
         (
             responses_tool_body(FLAG, tool_choice={"type": "function", "name": "other"}),
             "tool_choice.name",
@@ -925,3 +930,59 @@ def test_responses_stream_events(client):
     (delta,) = [data for name, data in stream if name == "response.output_text.delta"]
     assert delta["delta"] == '{"ok":true}'
     assert "".join(piece["token"] for piece in delta["logprobs"]) == delta["delta"]
+
+
+def test_the_same_schema_in_both_places_is_the_forced_call(client):
+    """Instructor's Responses tools mode sends the schema as the text format and
+    as the forced function: answered once, as the function call."""
+    body = responses_tool_body(FLAG, text=responses_body(FLAG)["text"])
+    (item,) = client.post("/v1/responses", json=body).json()["output"]
+    assert item["type"] == "function_call" and item["arguments"] == '{"ok":true}'
+    body = tool_body(FLAG, response_format=schema_body(FLAG)["response_format"])
+    message = client.post("/v1/chat/completions", json=body).json()["choices"][0]["message"]
+    assert message["tool_calls"][0]["function"]["arguments"] == '{"ok":true}'
+
+
+def test_a_forced_functions_description_is_task_text():
+    """Instructor and LangChain move the class docstring into the function's
+    description and leave it out of the parameters."""
+    parameters = {"type": "object", "properties": {"ok": {"type": "boolean", "description": "OK?"}}}
+    chat = tool_body(parameters)
+    chat["tools"][0]["function"]["description"] = "Triage a ticket."
+    request = read_chat(chat).body
+    assert request["questions"]["ok"]["instructions"] == (
+        "You triage support tickets.\n\nTriage a ticket.\n\nOK?"
+    )
+    responses = responses_tool_body(parameters)
+    responses["tools"][0]["description"] = "Triage a ticket."
+    request = read_responses({**responses, PLACEMENT_FIELD: "state"}).body
+    assert request["questions"]["ok"]["instructions"] == "Triage a ticket.\n\nOK?"
+    # Said once when the parameters carry it too (the OpenAI SDK's tools).
+    tool = openai.pydantic_function_tool(Ticket)
+    body = {**tool_body(FLAG), "tools": [tool], "tool_choice": "required"}
+    assert read_chat(body).body["questions"]["urgent"]["instructions"] == (
+        "You triage support tickets.\n\nTriage the ticket.\n\nUrgent"
+    )
+    chat["tools"][0]["function"]["description"] = 3
+    error = read_error(chat)
+    assert error.param == "tools.0.function.description"
+
+
+def test_a_formats_description_is_task_text():
+    """pydantic-ai's native output puts the docstring beside the schema."""
+    parameters = {"type": "object", "properties": {"ok": {"type": "boolean", "description": "OK?"}}}
+    chat = schema_body(parameters)
+    chat["response_format"]["json_schema"]["description"] = "Triage a ticket."
+    request = read_chat(chat).body
+    assert request["questions"]["ok"]["instructions"] == (
+        "You triage support tickets.\n\nTriage a ticket.\n\nOK?"
+    )
+    responses = responses_body(parameters)
+    responses["text"]["format"]["description"] = "Triage a ticket."
+    assert read_responses(responses).body["questions"]["ok"]["instructions"] == (
+        "You triage support tickets.\n\nTriage a ticket.\n\nOK?"
+    )
+    responses["text"]["format"]["description"] = ["x"]
+    with pytest.raises(DecisionError) as caught:
+        read_responses(responses)
+    assert caught.value.param == "text.format.description"

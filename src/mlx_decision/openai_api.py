@@ -119,9 +119,9 @@ def read_chat(body: Any) -> Translated:
     _refuse_common(body)
     if body.get("logprobs") not in (None, True, False):
         raise DecisionError("logprobs must be true or false", param="logprobs")
-    schema, schema_param, function = _chat_schema(body)
+    schema, schema_param, function, described = _chat_schema(body)
     conversation = _chat_messages(body.get("messages"))
-    return _translate(body, schema, schema_param, function, conversation, "messages")
+    return _translate(body, schema, schema_param, function, conversation, "messages", described)
 
 
 def read_responses(body: Any) -> Translated:
@@ -137,9 +137,9 @@ def read_responses(body: Any) -> Translated:
         not isinstance(include, list) or not all(isinstance(item, str) for item in include)
     ):
         raise DecisionError("include must be a list of strings", param="include")
-    schema, schema_param, function = _responses_schema(body)
+    schema, schema_param, function, described = _responses_schema(body)
     conversation = _responses_input(body.get("instructions"), body.get("input"))
-    return _translate(body, schema, schema_param, function, conversation, "input")
+    return _translate(body, schema, schema_param, function, conversation, "input", described)
 
 
 def _refuse_common(body: Mapping[str, Any]) -> None:
@@ -167,13 +167,13 @@ def _refuse_common(body: Mapping[str, Any]) -> None:
         )
 
 
-def _chat_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
+def _chat_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None, str | None]:
     """The schema, where it is in the request and, for a forced function call,
-    the function's name."""
+    the function's name and description."""
     tools = _function_tools(body.get("tools"), "tools", lambda tool: tool.get("function"))
     forced = _forced_tool(body.get("tool_choice"), tools, nested=True)
     response_format = body.get("response_format")
-    from_format = None
+    from_format = format_described = None
     if response_format is not None:
         if not isinstance(response_format, Mapping):
             raise DecisionError("response_format must be an object", param="response_format")
@@ -190,24 +190,23 @@ def _chat_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
                     "the json_schema has no schema", param="response_format.json_schema.schema"
                 )
             from_format = spec["schema"]
+            format_described = _description(spec, "response_format.json_schema.description")
         elif kind not in ("text", "json_object"):
             raise DecisionError(
                 f"unknown response_format type {kind!r}", param="response_format.type"
             )
     if from_format is not None and forced is not None:
-        raise DecisionError(
-            "a schema in both response_format and a forced function call: send one",
-            param="tool_choice",
-        )
+        _same_schema(from_format, forced[2], "response_format")
+        from_format = None  # the forced call is the answer's form
     if from_format is not None:
-        return from_format, "response_format.json_schema.schema", None
+        return from_format, "response_format.json_schema.schema", None, format_described
     if forced is not None:
-        index, name, parameters = forced
-        return parameters, f"tools.{index}.function.parameters", name
+        index, name, parameters, described = forced
+        return parameters, f"tools.{index}.function.parameters", name, described
     raise DecisionError(NO_SCHEMA.format("response_format"), param="response_format")
 
 
-def _responses_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
+def _responses_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None, str | None]:
     """As ``_chat_schema``, for the Responses API (``text.format``, flat tools)."""
     tools = _function_tools(body.get("tools"), "tools", lambda tool: tool)
     forced = _forced_tool(body.get("tool_choice"), tools, nested=False)
@@ -215,7 +214,7 @@ def _responses_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
     if text is not None and not isinstance(text, Mapping):
         raise DecisionError("text must be an object", param="text")
     form = (text or {}).get("format")
-    from_format = None
+    from_format = format_described = None
     if form is not None:
         if not isinstance(form, Mapping):
             raise DecisionError("format must be an object", param="text.format")
@@ -224,25 +223,44 @@ def _responses_schema(body: Mapping[str, Any]) -> tuple[Any, str, str | None]:
             if "schema" not in form:
                 raise DecisionError("the format has no schema", param="text.format.schema")
             from_format = form["schema"]
+            format_described = _description(form, "text.format.description")
         elif kind not in ("text", "json_object"):
             raise DecisionError(f"unknown text format type {kind!r}", param="text.format.type")
     if from_format is not None and forced is not None:
+        _same_schema(from_format, forced[2], "text.format")
+        from_format = None  # the forced call is the answer's form
+    if from_format is not None:
+        return from_format, "text.format.schema", None, format_described
+    if forced is not None:
+        index, name, parameters, described = forced
+        return parameters, f"tools.{index}.parameters", name, described
+    raise DecisionError(NO_SCHEMA.format("text.format"), param="text.format")
+
+
+def _description(spec: Mapping[str, Any], param: str) -> str | None:
+    """The description next to a schema (a format's or a function's): libraries
+    put the class docstring there and leave it out of the schema."""
+    described = spec.get("description")
+    if described is not None and not isinstance(described, str):
+        raise DecisionError("a description must be a string", param=param)
+    return described
+
+
+def _same_schema(from_format: Any, parameters: Any, where: str) -> None:
+    """A schema in both places is answered once, as the forced call, when the
+    two are the same (Instructor's Responses tools mode sends it so)."""
+    if from_format != parameters:
         raise DecisionError(
-            "a schema in both text.format and a forced function call: send one",
+            f"different schemas in {where} and the forced function call: send one",
             param="tool_choice",
         )
-    if from_format is not None:
-        return from_format, "text.format.schema", None
-    if forced is not None:
-        index, name, parameters = forced
-        return parameters, f"tools.{index}.parameters", name
-    raise DecisionError(NO_SCHEMA.format("text.format"), param="text.format")
 
 
 def _function_tools(
     tools: Any, param: str, function_of: Callable[[Mapping], Any]
-) -> list[tuple[int, str, Any]]:
-    """The function tools as (index, name, parameters); built-in tools refused."""
+) -> list[tuple[int, str, Any, str | None]]:
+    """The function tools as (index, name, parameters, description); built-in
+    tools refused."""
     if tools is None:
         return []
     if not isinstance(tools, list):
@@ -261,13 +279,15 @@ def _function_tools(
         if not isinstance(function, Mapping) or not isinstance(function.get("name"), str):
             raise DecisionError("a function tool needs a name", param=where)
         # A function without parameters takes an empty object: nothing to answer.
-        functions.append((index, function["name"], function.get("parameters", {})))
+        key = "description" if function is tool else "function.description"
+        described = _description(function, f"{where}.{key}")
+        functions.append((index, function["name"], function.get("parameters", {}), described))
     return functions
 
 
 def _forced_tool(
-    choice: Any, tools: list[tuple[int, str, Any]], nested: bool
-) -> tuple[int, str, Any] | None:
+    choice: Any, tools: list[tuple[int, str, Any, str | None]], nested: bool
+) -> tuple[int, str, Any, str | None] | None:
     """The tool ``tool_choice`` forces, or None when it forces none."""
     if choice is None or choice in ("auto", "none"):
         return None
@@ -399,17 +419,24 @@ def _translate(
     function: str | None,
     conversation: Conversation,
     messages_param: str,
+    described: str | None = None,
 ) -> Translated:
+    """The ``/v1/systemone`` body: ``described`` (the description beside the
+    schema, a format's or a forced function's, which libraries fill with the
+    class docstring and leave out of the schema) counts as the schema's own
+    description does."""
     try:
         read = read_schema(schema)
     except DecisionError as error:
         raise at(schema_param, error) from None
+    from_function = [described] if described and described != read.description else []
     placement = body.get(PLACEMENT_FIELD, DEFAULT_PLACEMENT)
     if placement == "instructions":
         task = [m["content"] for m in conversation.messages if m["role"] in TASK_ROLES]
+        task.extend(from_function)
         state = _state([m for m in conversation.messages if m["role"] in CONVERSATION_ROLES])
     else:
-        task, state = [], _state(conversation.messages)
+        task, state = from_function, _state(conversation.messages)
     questions = read.body_questions(join_text(task))
     request: dict[str, Any] = {"state": state, "questions": questions}
     if conversation.images:

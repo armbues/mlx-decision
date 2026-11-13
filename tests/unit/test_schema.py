@@ -449,3 +449,22 @@ def test_strict_schema_from_the_openai_sdk():
     assert [item.path for item in strict.fields] == [item.path for item in plain.fields]
     tool = openai.pydantic_function_tool(Ticket)["function"]["parameters"]
     assert read_schema(tool).questions == plain.questions
+
+
+def test_a_single_schema_in_anyof_or_oneof():
+    """pydantic-ai puts a reference with a description beside it in a one-schema
+    anyOf (strict mode allows no keys next to $ref)."""
+    schema = {
+        **obj(
+            mood={"description": "How they feel", "anyOf": [{"$ref": "#/$defs/Mood"}]},
+            size={"oneOf": [{"type": "integer", "minimum": 1, "maximum": 2}]},
+        ),
+        "$defs": {"Mood": {"enum": ["calm", "angry"], "title": "Mood", "type": "string"}},
+    }
+    read = read_schema(schema)
+    assert read.questions["mood"] == Choice(
+        instructions="How they feel", criteria={"calm": None, "angry": None}
+    )
+    assert read.questions["size"] == Score(criteria=["1", "2"])
+    error = refused(obj(n={"anyOf": [{"type": "string"}]}))
+    assert (error.param, error.message.startswith("free text")) == ("properties.n", True)

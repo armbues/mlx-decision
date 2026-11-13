@@ -241,6 +241,23 @@ class _Reader:
                     raise DecisionError("not a schema object", param=_join(path, "allOf.0"))
                 node = {**parts[0], **{k: v for k, v in node.items() if k != "allOf"}}
                 continue
+            # One schema in anyOf / oneOf is that schema: pydantic-ai writes a
+            # reference with a description beside it so (strict mode allows no
+            # keys next to $ref).
+            single = next(
+                (
+                    key
+                    for key in ("anyOf", "oneOf")
+                    if isinstance(node.get(key), list)
+                    and len(node[key]) == 1
+                    and isinstance(node[key][0], Mapping)
+                    and not ("anyOf" in node and "oneOf" in node)
+                ),
+                None,
+            )
+            if single is not None:
+                node = {**node[single][0], **{k: v for k, v in node.items() if k != single}}
+                continue
             break
         return node, tuple(refs)
 
