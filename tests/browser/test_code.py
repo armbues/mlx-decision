@@ -1,13 +1,16 @@
-"""Get Code: the sheet from the toolbar, its four snippets (curl, Python, the
-command line, an MCP client's config) with the Studio's address, the model and
-the set's file, Copy, another example's command, unsaved edits, and the model
-run on while comparing. That the snippets run is checked by hand."""
+"""Get Code: the sheet from the toolbar, its five snippets (curl, Python, the
+OpenAI SDK, the command line, an MCP client's config) with the Studio's
+address, the model and the set's file, Copy, another example's command, unsaved
+edits, and the model run on while comparing. The OpenAI SDK's code is run
+against the Studio; that the others run is checked by hand."""
 
 import base64
 import io
 import json
 import random
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -48,7 +51,13 @@ BODY = {
         {"name": "Refund", "state": "Please refund the second charge, it's a mistake."},
     ],
 }
-SNIPPETS = {"curl": "curl", "Python": "python", "Command Line": "cli", "MCP Client": "mcp"}
+SNIPPETS = {
+    "curl": "curl",
+    "Python": "python",
+    "OpenAI SDK": "openai",
+    "Command Line": "cli",
+    "MCP Client": "mcp",
+}
 
 
 def open_code_set(page, studio) -> None:
@@ -180,3 +189,65 @@ def test_while_comparing_the_code_is_for_the_model_run_on(studio, page):
     page.emulate_media(color_scheme="dark")
     snippet(page, "Python")
     shot(page, "code-python-dark")
+
+
+def run_copied(page) -> str:
+    """Copy the shown snippet whole and run it in a Python of this environment."""
+    page.locator(".sheet .btn.copy").click()
+    expect(page.locator(".sheet .btn.copy")).to_have_text("Copied")
+    code = page.evaluate("navigator.clipboard.readText()")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return done.stdout.strip()
+
+
+def test_openai_sdk_snippet_runs_against_the_studio(studio, page):
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    open_code_set(page, studio)
+    get_code(page)
+    code = snippet(page, "OpenAI SDK")
+    assert f'OpenAI(base_url="{studio.base}/v1", api_key="unused")' in code, code[-600:]
+    assert "class Answers(BaseModel):" in code
+    # A choice's options keep their descriptions (as the endpoint reads them).
+    assert '        Annotated[Literal["billing"], Field(description="Payments")]' in code
+    assert 'urgent: bool = Field(description="Does this need a reply today?")' in code
+    assert '"image_url": {"url": "data:image/png;base64,' in code
+    assert "KB)" in code  # the image shortened on screen
+    # The copied code takes the image whole and gets the typed object back.
+    assert run_copied(page) == "team='billing' urgent=True"
+    shot(page, "code-openai")
+
+
+ODD = {
+    "state": {"text": "Order 1123 never arrived", "channel": "email"},
+    "questions": {
+        "class": {"type": "choice", "criteria": {"refund": None, "resend": None}},
+        "mood-level": {
+            "type": "score",
+            "instructions": "How upset?",
+            "criteria": ["Calm", "Upset"],
+        },
+        "1st": {
+            "type": "noul",
+            "instructions": "First contact?",
+            "criteria": {"true": "No earlier ticket", "false": "A follow-up"},
+        },
+    },
+}
+
+
+def test_openai_sdk_snippet_names_fields_python_takes(studio, page):
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    open_studio(page, studio)
+    put_set(page, studio, "odd", ODD)
+    open_studio(page, studio, "playground/odd")
+    pick_model(page, "fake")
+    get_code(page)
+    code = snippet(page, "OpenAI SDK")
+    assert 'q_class: Literal["refund", "resend"] = Field(alias="class")' in code, code
+    assert "mood_level: Annotated[" in code and 'alias="mood-level"' in code
+    assert "q_1st: Annotated[" in code
+    assert 'Annotated[Literal[True], Field(description="No earlier ticket")]' in code
+    # An object state goes as its JSON text.
+    assert '"content": "{\\"text\\":\\"Order 1123 never arrived\\"' in code, code
+    assert run_copied(page) == "q_class='refund' mood_level=0 q_1st=True"

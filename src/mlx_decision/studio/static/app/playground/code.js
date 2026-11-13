@@ -1,6 +1,7 @@
 // Get Code (PG-8): the selected example's request as curl, Jev SDK (Python),
-// `mlx-decision run` and an MCP client's config, with the Studio's real
-// address and the CLI's real path, so the page teaches the API and the CLI.
+// the OpenAI SDK (the questions as a pydantic class), `mlx-decision run` and
+// an MCP client's config, with the Studio's real address and the CLI's real
+// path, so the page teaches the API and the CLI.
 import { signal } from "@preact/signals";
 import { html } from "htm/preact";
 import * as icons from "../components/icons.js";
@@ -14,6 +15,7 @@ import {
 const TABS = [
   ["curl", "curl"],
   ["python", "Python"],
+  ["openai", "OpenAI SDK"],
   ["cli", "Command Line"],
   ["mcp", "MCP Client"],
 ];
@@ -59,6 +61,74 @@ function sdkQuestion(question, indent) {
   const flat = `${type}(${args.join(", ")})`;
   if (flat.length + indent < 76 && !flat.includes("\n")) return { code: flat, type };
   return { code: `${type}(\n${args.map((arg) => `${pad}${arg},`).join("\n")}\n${" ".repeat(indent)})`, type };
+}
+
+// -- the OpenAI SDK: the questions as a pydantic class -------------------------
+
+const CLASS_NAME = "Answers";
+const PY_KEYWORDS = new Set(
+  ("False None True and as assert async await break class continue def del elif else except " +
+    "finally for from global if import in is lambda nonlocal not or pass raise return try while " +
+    "with yield").split(" "),
+);
+// Names a pydantic model's fields may not take (its own methods and attributes).
+const MODEL_NAMES = new Set(["copy", "dict", "json", "schema", "construct", "validate", "fields"]);
+
+// A question id as a field name; the id itself becomes the field's alias.
+function fieldName(id, used) {
+  let name = id.replace(/[^A-Za-z0-9_]/g, "_");
+  if (!/^[A-Za-z]/.test(name) || PY_KEYWORDS.has(name) || MODEL_NAMES.has(name) || name.startsWith("model_"))
+    name = `q_${name}`;
+  while (used.has(name)) name += "_";
+  used.add(name);
+  return name;
+}
+
+const text = (value) => (typeof value === "string" ? value : JSON.stringify(value));
+
+// One possible value: a Literal, with its description when it has one.
+function literal(value, description) {
+  const lit = `Literal[${py(value)}]`;
+  return description == null ? lit : `Annotated[${lit}, Field(description=${JSON.stringify(text(description))})]`;
+}
+
+// A question's type as Python: one line, or the branches of a union (one per value,
+// each with its criteria as the description, as the endpoint reads them).
+function fieldType(question) {
+  const criteria = question.criteria;
+  if (question.type === "choice") {
+    const options = Object.keys(criteria);
+    if (options.every((option) => criteria[option] == null)) return { line: `Literal[${options.map((o) => py(o)).join(", ")}]` };
+    return { branches: options.map((option) => literal(option, criteria[option])) };
+  }
+  if (question.type === "score") return { branches: criteria.map((level, index) => literal(index, level)) };
+  if (!criteria || (criteria.true == null && criteria.false == null)) return { line: "bool" };
+  return { branches: [literal(true, criteria.true), literal(false, criteria.false)] };
+}
+
+function pydanticField(id, question, used) {
+  const name = fieldName(id, used);
+  const args = [];
+  if (question.instructions != null) args.push(`description=${JSON.stringify(text(question.instructions))}`);
+  if (name !== id) args.push(`alias=${JSON.stringify(id)}`);
+  const field = args.length ? `Field(${args.join(", ")})` : null;
+  const type = fieldType(question);
+  if (type.line) {
+    const line = `    ${name}: ${type.line}${field ? ` = ${field}` : ""}`;
+    if (line.length <= 88 || !field) return line;
+    return `    ${name}: ${type.line} = Field(\n        ${args.join(",\n        ")},\n    )`;
+  }
+  const branches = type.branches.map((branch, index) => `        ${index ? "| " : ""}${branch}`);
+  const last = field ? `,\n        ${field}` : "";
+  return `    ${name}: Annotated[\n${branches.join("\n")}${last},\n    ]`;
+}
+
+// The user message: the state as text (an object as its JSON), images as parts.
+function userContent(state, images) {
+  const words = state == null || state === "" ? "" : text(state);
+  if (!images?.length) return words;
+  const parts = words ? [{ type: "text", text: words }] : [];
+  return [...parts, ...images.map((url) => ({ type: "image_url", image_url: { url } }))];
 }
 
 // What the snippets are built from; null when there is nothing to show.
@@ -124,6 +194,27 @@ const SNIPPETS = {
     return `${head}\n\nresult = client.system_one(\n${args.join("\n")}\n)\nprint(result)`;
   },
 
+  openai(c, whole) {
+    const body = request(c, whole);
+    const used = new Set();
+    const fields = Object.entries(body.questions).map(([id, question]) => pydanticField(id, question, used));
+    const code = fields.join("\n");
+    const typing = ["Annotated", "Literal"].filter((name) => code.includes(`${name}[`));
+    const pydantic = code.includes("Field(") ? "BaseModel, Field" : "BaseModel";
+    const imports = [
+      ...(c.keyRequired ? ["import os", ""] : []),
+      ...(typing.length ? [`from typing import ${typing.join(", ")}`, ""] : []),
+      "from openai import OpenAI",
+      `from pydantic import ${pydantic}`,
+    ];
+    const base = JSON.stringify(`${c.address}/v1`);
+    const client = c.keyRequired
+      ? `client = OpenAI(base_url=${base}, api_key=os.environ[${JSON.stringify(KEY_VARIABLE)}])`
+      : `# The SDK needs a key; this Studio asks for none.\nclient = OpenAI(base_url=${base}, api_key="unused")`;
+    const messages = py([{ role: "user", content: userContent(body.state, body.images) }], 4);
+    return `${imports.join("\n")}\n\n\nclass ${CLASS_NAME}(BaseModel):\n${code}\n\n\n${client}\n\ncompletion = client.chat.completions.parse(\n    model=${JSON.stringify(c.model)},\n    messages=${messages},\n    response_format=${CLASS_NAME},\n)\nprint(completion.choices[0].message.parsed)`;
+  },
+
   cli(c, whole) {
     const command = ["mlx-decision", "run", ...c.cli.short, "-q", c.file].map(shellWord).join(" ");
     if (c.first) return command;
@@ -153,6 +244,8 @@ function Note({ c }) {
     }`;
   if (which === "python")
     return html`The Jev Python SDK (<code>pip install typesafe-sdk</code>) against this Studio's API; <code>model=</code> picks the model.`;
+  if (which === "openai")
+    return html`The OpenAI Python SDK (<code>pip install openai</code>) against this Studio's OpenAI-compatible API: the questions as a pydantic class, the state as the user message;${" "}<code>parsed</code> is an <code>${CLASS_NAME}</code>, and the response's <code>decision</code> holds every probability.`;
   if (which === "cli" && c.dataset)
     return html`Reads the questions from <code>data/${c.dataset}/dataset.json</code>; the state of the row <b>${c.example.name}</b> is given here.${
       edited.value ? html` <span class="warn-text">The file does not have your edits yet: save first.</span>` : ""
