@@ -54,6 +54,11 @@ OPTIONS = {"h2o-one-way": {"reading": "one-way"}}
 # (Base Labs, H2O one-way): a training pass runs the prompt whole (Base Labs:
 # the prefix as its first block), the same states up to float32 rounding.
 CONTINUED = {"baselabs-elephant", "baselabs-mammoth", "baselabs-joey", "h2o-v1.2.3", "h2o-one-way"}
+# Clef: the joint head reads the training pass's states in float32 the way
+# training batches them, not as serving does: the same answers up to float32
+# rounding (up to 6e-8 measured, on the CPU and on an M2 Ultra's GPU; exact on
+# an M5 Pro's GPU).
+ROUNDED = {"clef"}
 QUESTIONS = {
     "team": {
         "type": "choice",
@@ -168,12 +173,13 @@ def test_an_all_zero_adapter_answers_as_the_base_on_text(model):
     one right-padded batch within float32 rounding. Base Labs and H2O
     one-way: serving computes the questions' shared prefix once and continues
     from it, a training pass reads the prompt whole, so they agree within
-    rounding (on the CPU, where float32 matmuls do not differ by shape)."""
+    rounding (on the CPU, where float32 matmuls do not differ by shape).
+    Clef's head also agrees within rounding."""
     continued = model.layout in CONTINUED
     with on_cpu() if continued else nullcontext():
         served, by_request = zero_adapter_answers(model)
     for expected, (_, alone) in zip(served, by_request, strict=True):
-        if continued:
+        if continued or model.layout in ROUNDED:
             close(alone, expected, 1e-6)
         else:
             assert alone == expected
@@ -210,7 +216,7 @@ def test_an_all_zero_adapter_answers_as_the_base_on_images(model, tmp_path):
         merged = {}
         for item in items:
             merged |= answers(backend, trainee, [item])[0]
-    if continued:
+    if continued or model.layout in ROUNDED:
         close(merged, served, 1e-6)
     else:
         assert merged == served

@@ -37,8 +37,11 @@ REFERENCE = FIXTURE["results"]
 CASE_IDS = [case["id"] for case in CASES]
 TEXT_IDS = [case["id"] for case in CASES if not case.get("images")]
 # Largest allowed difference of any probability against the reference (CPU,
-# float32; measured about 1e-6).
+# float32; measured up to 4e-7 on text, the same on an M5 Pro and an M2 Ultra).
 TOLERANCE = 1e-5
+# Requests with images: the image path adds rounding that differs by chip.
+# image_tall_painting measured 9.95e-6 on an M5 Pro and 1.00e-5 on an M2 Ultra.
+IMAGE_TOLERANCE = 2e-5
 # For the full path with the real tokenizer: one request per prompt shape.
 END_TO_END = [
     "ticket",
@@ -171,13 +174,14 @@ def test_tiny_model_end_to_end(tiny_with_tokenizer, case_id):
     with mx.stream(mx.cpu):
         result = tiny_with_tokenizer.decide_request(request(case_id))
     assert not result.truncated
+    tolerance = IMAGE_TOLERANCE if REQUESTS[case_id].get("images") else TOLERANCE
     tokens = 0
     for question_id, answer in result.answers.items():
         expected = REFERENCE[case_id][question_id]
         tokens += expected["tokens"]
         if answer.type == "noul":
-            assert answer.noul == pytest.approx(expected["probabilities"][1], abs=TOLERANCE)
+            assert answer.noul == pytest.approx(expected["probabilities"][1], abs=tolerance)
         else:
             values = list(answer.probabilities.values())
-            assert values == pytest.approx(expected["probabilities"], abs=TOLERANCE)
+            assert values == pytest.approx(expected["probabilities"], abs=tolerance)
     assert result.usage.input_tokens == tokens
