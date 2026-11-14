@@ -404,11 +404,17 @@ def test_a_text_only_family_s_lora_fit_refuses_images(tmp_path):
     assert not (tmp_path / "fitted").exists()
 
 
-def test_the_lora_estimate_counts_adapters_the_longest_pass_and_kept_images(image_base, tmp_path):
+@pytest.mark.parametrize("nax", [True, False])
+def test_the_lora_estimate_counts_adapters_the_largest_step_and_kept_images(
+    image_base, nax, tmp_path, monkeypatch
+):
+    """Without NAX the step holds the gated delta rule's state for each of its
+    tokens (the families with DeltaNet layers)."""
     from mlx_decision.data.dataset import read_for
     from mlx_decision.data.format import training_splits
     from mlx_decision.training import lora, plan
 
+    monkeypatch.setattr(plan, "gpu_has_nax", lambda: nax)
     base = image_base
     model = mlx_decision.load(base)
     assert plan.lora_parameters(base) == lora.add_adapters(model.backend)
@@ -431,12 +437,16 @@ def test_the_lora_estimate_counts_adapters_the_longest_pass_and_kept_images(imag
     lora_estimate = plan.estimate(["lora", "calibrate"], base, {}, splits)
     calibrate = plan.estimate(["calibrate"], base, {}, splits)
     every, _ = plan.lora_tokens(splits.holdout + splits.fit + splits.dev, base, {})
+    step = plan.lora_step_tokens(splits.holdout + splits.fit + splits.dev, base, {})
+    assert step == every  # passes with images run one at a time
     extra = (
         plan.lora_parameters(base) * plan.LORA_PARAMETER_BYTES
         + plan.LORA_STEP_BYTES
-        + plan.LORA_TOKEN_BYTES * every * hidden * layers
+        + plan.LORA_TOKEN_BYTES * step * hidden * layers
         + kept * hidden * plan.FEATURE_BYTES
     )
+    if not nax:
+        extra += step * plan.delta_state_bytes(base)
     if family == "clef":  # its head trains with the adapters
         extra += plan.head_parameters(base)[0] * plan.HEAD_PARAMETER_BYTES
     assert lora_estimate.peak_bytes == calibrate.peak_bytes + extra
@@ -465,3 +475,94 @@ def test_a_lora_fit_over_the_working_set_names_the_readout_fit(tmp_path, monkeyp
     with pytest.raises(ModelTooLargeError) as error:
         fit(clef, labelled(40), output=tmp_path / "fit", method="lora")
     assert "What would fit: a head fit (--method head, about" in str(error.value)
+
+
+def test_a_lora_fit_checks_its_memory_again_with_the_counted_step(tmp_path, monkeypatch):
+    """The guess passes the check before loading; the passes, once made, hold
+    more tokens than guessed, and the run is refused before its first step."""
+    from mlx_decision.memory import ModelTooLargeError, required_bytes
+    from mlx_decision.training import plan
+    from mlx_decision.training.fitting import prepare
+
+    base = write_d3(tmp_path / "tiny-d3")
+    monkeypatch.setattr(plan, "lora_step_tokens", lambda *args: 0)
+    prepared = prepare(base, labelled(40))
+    kinds = ["lora", "calibrate"]
+    budget = round(required_bytes(base, {})) + prepared.extra(kinds, False)
+    steps = []
+    monkeypatch.setattr("mlx_decision.training.lora.train", lambda *a, **k: steps.append(1))
+    monkeypatch.setattr("mlx_decision.memory.working_set", lambda: budget)
+    with pytest.raises(ModelTooLargeError, match="for training"):
+        fit(base, labelled(40), output=tmp_path / "fit", method="lora")
+    assert not steps and not (tmp_path / "fit").exists()
+
+
+def test_a_lora_fit_reports_its_counted_step(base, tmp_path):
+    from mlx_decision.training import plan
+
+    events = []
+    result = fit(base, labelled(40), output=tmp_path / "fit", method="lora", epochs=1,
+                 on_event=events.append)  # fmt: skip
+    counted = result.report["training"]["step_tokens"]
+    assert counted > 0
+    guess = plan.lora_step_tokens(labelled(40), base, {})
+    larger = [e for e in events if e.message and "largest training step" in e.message]
+    assert bool(larger) == (counted > guess)
+
+
+def test_the_largest_lora_step_is_a_full_text_batch(tmp_path):
+    """Text passes go in batches of up to 16 rows and 4,096 padded tokens; a
+    longer pass alone; a pass with images alone."""
+    from mlx_decision.data.format import Example
+    from mlx_decision.training import lora, plan
+
+    base = write_d3(tmp_path / "tiny-d3")
+
+    def rows(length: int, count: int = 20) -> list[Example]:
+        question = {"type": "noul", "instructions": "x"}
+        body = {"state": "w " * (length // 2), "questions": {"q": question}}
+        return [Example(f"r{i}", body, {"q": "true"}) for i in range(count)]
+
+    short = plan.lora_tokens(rows(100), base, {})[0]
+    assert plan.lora_step_tokens(rows(100), base, {}) == lora.BATCH_ROWS * short
+    middle = plan.lora_tokens(rows(4000), base, {})[0]
+    assert plan.lora_step_tokens(rows(4000), base, {}) == (lora.BATCH_TOKENS // middle) * middle
+    long = plan.lora_tokens(rows(40_000), base, {})[0]
+    assert long > lora.BATCH_TOKENS
+    assert plan.lora_step_tokens(rows(40_000), base, {}) == long
+    assert plan.lora_step_tokens([], base, {}) == 0
+
+
+@pytest.mark.parametrize(
+    ("architecture", "release", "nax"),
+    [
+        ("applegpu_g17s", "26.2", True),
+        ("applegpu_g17s", "26.1", False),
+        ("applegpu_g14d", "26.7", False),
+        ("applegpu_g17p", "26.2", False),
+        ("applegpu_g18p", "27.0", True),
+        ("something else", "26.2", False),
+        ("applegpu_g17s", "", False),
+    ],
+)
+def test_nax_as_mlx_tests_it(architecture, release, nax, monkeypatch):
+    import platform
+
+    import mlx.core as mx
+
+    from mlx_decision.training import plan
+
+    monkeypatch.setattr(mx, "device_info", lambda: {"architecture": architecture})
+    monkeypatch.setattr(platform, "mac_ver", lambda: (release, ("", "", ""), "arm64"))
+    plan.gpu_has_nax.cache_clear()
+    try:
+        assert plan.gpu_has_nax() is nax
+    finally:
+        plan.gpu_has_nax.cache_clear()
+
+
+def test_the_delta_state_is_only_counted_for_deltanet_layers(tmp_path):
+    from mlx_decision.training import plan
+
+    assert plan.delta_state_bytes(write_d3(tmp_path / "d3")) > 0
+    assert plan.delta_state_bytes(write_d1(tmp_path / "d1")) == 0

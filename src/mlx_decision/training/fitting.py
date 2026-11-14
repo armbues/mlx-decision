@@ -528,7 +528,7 @@ def _start_readouts(origin: _Base) -> Fit | None:
 
 
 def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, rest: float,
-          early_stop: bool, stopped=None, discarded=None):  # fmt: skip
+          early_stop: bool, stopped=None, discarded=None, check_step=None):  # fmt: skip
     """Adapters and the fitted questions' readouts trained on the fit part (dev
     picks the check); the network holds the kept check's adapters afterwards.
     A family that answers from a head (Clef) trains it in the readouts'
@@ -536,7 +536,9 @@ def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, r
     ``settings``: epochs, learning rate, rank. While it trains, ``stopped()``
     ends the training and keeps the best dev check (the report's ``stopped``
     says where), and only ``discarded()`` cancels; before, both do
-    (``cancelled``)."""
+    (``cancelled``). ``check_step(tokens)`` checks the memory again with the
+    largest step's counted tokens before the first step (it raises when the
+    run does not fit)."""
     from ..backend import Adaptable, HeadAdaptable
     from ..models.readout import Readout
     from . import lora
@@ -610,6 +612,13 @@ def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, r
         first_refusal = refusals[0] if refusals else None
         why = f": {first_refusal.message}" if first_refusal is not None else ""
         raise ValueError(f"no training examples to fit adapters on{why}")
+    trained_passes = [item.passed for item in fit_items + dev_items]
+    counted = plan.step_tokens(
+        max((p.length for p in trained_passes if not p.images), default=0),
+        max((p.length for p in trained_passes if p.images), default=0),
+    )
+    if check_step is not None:
+        check_step(counted)
     rank = settings["rank"]
     head_start = None
     if heads:
@@ -667,6 +676,7 @@ def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, r
         "trainable_parameters": trained.parameters,
         "examples": trained.examples,
         "seconds_per_example": round(trained.seconds / max(trained.passes, 1), 5),
+        "step_tokens": counted,
     }
     tensors = {f"lora.{name}": value for name, value in trained.adapters.items()}
     tensors["lora.scale"] = mx.array(lora.scale_for(rank), dtype=mx.float32)
@@ -877,8 +887,9 @@ class Prepared:
         """Peak memory and disk of a run with ``kinds``."""
         return plan.estimate(kinds, self.origin.path, self.load_options, self.splits, head_only)
 
-    def extra(self, kinds: list[str], head_only: bool) -> int:
-        """Memory the kinds need beyond the model's weights."""
+    def extra(self, kinds: list[str], head_only: bool, step: int | None = None) -> int:
+        """Memory the kinds need beyond the model's weights; ``step`` is a LoRA
+        fit's largest step in tokens once its passes are counted (else guessed)."""
         every = self.splits.holdout + self.splits.fit + self.splits.dev
         questions = plan.labelled(every)
         tokens = kept = 0
@@ -886,7 +897,7 @@ class Prepared:
         if "head" in kinds:
             tokens = max(plan.head_tokens(every, path, options), default=0)
         if "lora" in kinds:
-            tokens, _ = plan.lora_tokens(every, path, options)
+            tokens = plan.lora_step_tokens(every, path, options) if step is None else step
             _, kept = plan.lora_tokens(self.splits.fit + self.splits.dev, path, options)
         return max(
             plan.kind_bytes(kind, path, options, head_only, questions, tokens, kept)
@@ -950,15 +961,18 @@ def prepare(
     return Prepared(origin, source, held, splits, warnings, load_options)
 
 
-def check_memory(prepared: Prepared, kinds: list[str], head_only: bool) -> None:
-    """Refuse a run over the working set, naming the smaller runs that would fit."""
+def check_memory(
+    prepared: Prepared, kinds: list[str], head_only: bool, step: int | None = None
+) -> int:
+    """Refuse a run over the working set, naming the smaller runs that would fit;
+    returns the bytes it needs. ``step``: a LoRA fit's counted step tokens."""
     origin = prepared.origin
     try:
-        check_fits(
+        return check_fits(
             origin.path,
             prepared.load_options,
             name=origin.name,
-            extra=prepared.extra(kinds, head_only),
+            extra=prepared.extra(kinds, head_only, step),
             source=str(origin.path),
             extra_for="training",
             override=None,
@@ -1205,9 +1219,22 @@ def fit(
                 "learning_rate": lora.LEARNING_RATE if learning_rate is None else learning_rate,
                 "rank": lora.RANK if rank is None else rank,
             }
+            guessed = prepared.extra(kinds, head_only)
+
+            def check_step(tokens: int) -> None:
+                needed = check_memory(prepared, kinds, head_only, step=tokens)
+                if prepared.extra(kinds, head_only, step=tokens) > guessed:
+                    emit(
+                        Event(
+                            "train",
+                            message=f"the largest training step holds {tokens:,} tokens, more "
+                            f"than estimated: about {gb(needed)} at the peak",
+                        )
+                    )
+
             fit_, tensors, training_report = _lora(
                 model, splits, origin, settings, seed, emit, cancelled, rest, early_stop,
-                stopped=stopped, discarded=discarded,
+                stopped=stopped, discarded=discarded, check_step=check_step,
             )  # fmt: skip
             keeping = "stopped" in training_report
             adapter_meta = {

@@ -761,12 +761,22 @@ it is refused, and the message names smaller runs that would fit
 (`--head-only`, the family's own kind for a LoRA fit, `--method
 calibrate`) or a quantized copy to convert first. A head fit also shows
 the disk its stored states need. A LoRA fit counts the adapters with
-their optimizer state (and Clef's head with its own), one recomputed
-layer of its longest example and
-the vision tower's rows of every training image, which it keeps for the
-run (about 0.3 MB per pet photo on d3-edge, 1.2 MB per Doom frame on
-d1-2B). Its figures were measured on d3-edge and d1-2B; on the larger
-families they are not checked against a run yet.
+their optimizer state (and Clef's head with its own), the activations of
+its largest training step (up to 16 text examples in a batch, an example
+with images alone) and the vision tower's rows of every training image,
+which it keeps for the run (about 0.3 MB per pet photo on d3-edge,
+1.2 MB per Doom frame on d1-2B). On an M1 to M4 Mac, the families with
+DeltaNet layers (every LoRA family but d1 and d1 LFM3) need more to
+train: MLX keeps a state for every token of the step there, about 1 MB
+a token on d3-edge and 2 MB on the 9B models, so a full batch of text
+can add 4 to 8 GB; from the M5 on it does not. The estimate before
+loading guesses the tokens from the text's length; once the examples
+are tokenized, the fit checks its memory again with the real count and
+stops before the first step if the run does not fit. Measured on an
+M2 Ultra with 64 examples, the estimate was 5 to 30% above the peak
+for pplx flash, joey-1, elephant-1, H2O-Lightning-4B, Clef flash,
+d1-3B and d3-edge on text, and on photos for all but d3-edge (8%
+under).
 
 Peak memory of the `auto` runs, estimated by `training fit` for these
 datasets (measured, where the run above was made), and the smallest Mac

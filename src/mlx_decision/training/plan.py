@@ -9,7 +9,9 @@ not estimated: it depends on the Mac's chip far more than on anything known
 before loading.
 """
 
+import functools
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -183,21 +185,43 @@ CLEF_PROMPT_TOKENS = 130
 STATE_BYTES = 2
 
 
-# The lora fit (Clef, pplx, d3, GLiDE, Base Labs, H2O, d1 LFM3, d1; measured on
-# d3-edge and d1-2B, 125 to 3,300 tokens): 24 bytes per trained parameter
-# (float32 weights, gradients and their sum over a step, two moments, the kept
-# epoch's copy; Clef's head, which trains with the adapters, the same); a
-# checkpointed
-# step's peak, LORA_STEP_BYTES plus LORA_TOKEN_BYTES per token, hidden unit
-# and layer run of the longest pass (a midloop's repeats count; d3-edge 19.5,
-# d1-2B 17.8; the step's own
-# fixed part 0.45 to 0.93 GB); the vision tower's rows of every training
-# image, kept for the run, at 2 bytes per image token and hidden unit.
+# The lora fit (Clef, pplx, d3, GLiDE, Base Labs, H2O, d1 LFM3, d1): 24 bytes
+# per trained parameter (float32 weights, gradients and their sum over a step,
+# two moments, the kept epoch's copy; Clef's head, which trains with the
+# adapters, the same); a checkpointed step's peak, LORA_STEP_BYTES plus
+# LORA_TOKEN_BYTES per token, hidden unit and layer run of the largest step
+# (a text batch of up to 16 rows, or one pass with images; a midloop's repeats
+# count), the smallest pair that covers 64-row SST-5 fits of d3-edge, d1-3B,
+# joey-1, pplx flash, H2O-Lightning-4B and elephant-1 (the 9B models 15-25%
+# over); on a GPU without NAX, the gated delta rule's state cache for those
+# tokens (below); the vision tower's rows of every training image, kept for
+# the run, at 2 bytes per image token and hidden unit.
 LORA_PARAMETER_BYTES = 24
-LORA_STEP_BYTES = 800_000_000
-LORA_TOKEN_BYTES = 20
+LORA_STEP_BYTES = 1_400_000_000
+LORA_TOKEN_BYTES = 12
 FEATURE_BYTES = 2
 LORA_RANK = 8  # training.lora.RANK, the default
+# MLX's gated delta rule (``mx.fast.gated_delta_update``, the DeltaNet layers of
+# Qwen3.5) runs its backward in chunks with checkpointed states where the GPU
+# has NAX (MLX's ``is_nax_available``: macOS 26.2 or later and a GPU of
+# generation 17 or later, 18 for a "p" variant); without it the backward is
+# sequential and keeps a float32 state for every token of the batch, Hv x Dv x
+# Dk x 4 bytes a token, for the one layer whose backward runs (each layer is
+# checkpointed). d3-edge on an M2 Ultra: 1 MB a token, as measured.
+STATE_CACHE_BYTES = 4
+# The tokens a family's prompt adds to a request's guessed tokens in a LoRA
+# pass (its template), measured on SST-5 passes (one sentence, one question):
+# the longest real pass less the guess. d1 and d1 LFM3 add none. Image passes
+# run longer still (pets: 110-450 tokens over this); the fit checks its memory
+# again with the counted tokens once the passes are made.
+LORA_PROMPT_TOKENS = {
+    "clef": CLEF_PROMPT_TOKENS,
+    "pplx": 30,
+    "d3": 50,
+    "glide": 30,
+    "baselabs": 60,
+    "h2o": 35,
+}
 
 
 def lora_sizes(path: Path) -> tuple[int, int, int]:
@@ -227,6 +251,37 @@ def lora_parameters(path: Path, rank: int = LORA_RANK) -> int:
     each ``rank`` by inputs plus outputs)."""
     hidden, width, layers = lora_sizes(path)
     return layers * 3 * rank * (hidden + width)
+
+
+@functools.cache
+def gpu_has_nax() -> bool:
+    """Whether this Mac's GPU runs the gated delta rule's chunked backward (MLX's
+    own test); not when the GPU or the macOS version cannot be read."""
+    import platform
+
+    import mlx.core as mx
+
+    try:
+        info = mx.device_info() if hasattr(mx, "device_info") else mx.metal.device_info()
+        architecture = str(info["architecture"])
+        version = tuple(int(part) for part in platform.mac_ver()[0].split(".")[:2])
+    except (KeyError, RuntimeError, ValueError):
+        return False
+    found = re.fullmatch(r"applegpu_g(\d+)([a-z]*)", architecture)
+    if found is None or version < (26, 2):
+        return False
+    return int(found[1]) >= (18 if architecture.endswith("p") else 17)
+
+
+def delta_state_bytes(path: Path) -> int:
+    """A token's gated delta state in float32 (Hv x Dv x Dk), for a model with
+    DeltaNet layers; 0 for one without (d1, d1 LFM3)."""
+    config = json.loads((path / "config.json").read_text())
+    text = config.get("text_config", config)
+    heads = text.get("linear_num_value_heads")
+    if not heads:
+        return 0
+    return heads * text["linear_value_head_dim"] * text["linear_key_head_dim"] * STATE_CACHE_BYTES
 
 
 def lora_image_tokens(family: str, path: Path, options: dict) -> Callable[[Any], int]:
@@ -291,24 +346,53 @@ def lora_image_tokens(family: str, path: Path, options: dict) -> Callable[[Any],
     return count
 
 
-def lora_tokens(examples: list[Example], path: Path, options: dict) -> tuple[int, int]:
-    """The longest example's tokens and all examples' image tokens (the rows the
-    run keeps), images counted from their headers."""
+def _lora_lengths(examples: list[Example], path: Path, options: dict) -> tuple[int, int, int]:
+    """The longest example without images and with them (tokens), and all
+    examples' image tokens, images counted from their headers."""
     from ..registry import detect_family
 
-    longest = kept = 0
+    text = pictured = kept = 0
     count = None
     family = detect_family(path).name
-    # Clef's prompt adds its own tokens to every request.
-    prompt = CLEF_PROMPT_TOKENS if family == "clef" else 0
+    # The family's prompt adds its own tokens to every pass.
+    prompt = LORA_PROMPT_TOKENS.get(family, 0)
     for example in examples:
         _, images = _without_images(example.request)
         if images and count is None:
             count = lora_image_tokens(family, path, options)
         pictures = sum(count(image) for image in images) if images else 0
-        longest = max(longest, request_tokens(example, lambda _: 0) + prompt + pictures)
+        length = request_tokens(example, lambda _: 0) + prompt + pictures
+        if images:
+            pictured = max(pictured, length)
+        else:
+            text = max(text, length)
         kept += pictures
-    return longest, kept
+    return text, pictured, kept
+
+
+def lora_tokens(examples: list[Example], path: Path, options: dict) -> tuple[int, int]:
+    """The longest example's tokens and all examples' image tokens (the rows the
+    run keeps), images counted from their headers."""
+    text, pictured, kept = _lora_lengths(examples, path, options)
+    return max(text, pictured), kept
+
+
+def lora_step_tokens(examples: list[Example], path: Path, options: dict) -> int:
+    """The tokens of the largest training step's batch, padding included: text
+    passes go in batches of up to ``BATCH_ROWS`` rows and ``BATCH_TOKENS``
+    tokens (a longer pass alone), a pass with images alone."""
+    text, pictured, _ = _lora_lengths(examples, path, options)
+    return step_tokens(text, pictured)
+
+
+def step_tokens(text: int, pictured: int) -> int:
+    """The largest step's tokens for the longest text pass (``text`` tokens) and
+    the longest pass with images (``pictured``): a full text batch of passes as
+    long as the longest, padded, or the image pass alone."""
+    from .lora import BATCH_ROWS, BATCH_TOKENS
+
+    rows = max(1, min(BATCH_ROWS, BATCH_TOKENS // text)) if text else 0
+    return max(rows * text, pictured)
 
 
 def clef_image_tokens(path: Path, options: dict) -> Callable[[Any], int]:
@@ -373,7 +457,8 @@ def kind_bytes(
 ) -> int:
     """Memory a kind needs beyond the model's weights and their margin; ``questions``
     is the labelled questions of the whole data (readout), ``tokens`` its longest
-    request's (head, lora), ``kept`` the training part's image tokens (lora)."""
+    request's (head) or its largest training step's (lora, ``lora_step_tokens``),
+    ``kept`` the training part's image tokens (lora)."""
     from ..models.marker.model import sizes
     from .finetune import BATCH_TOKENS
     from .head import SHARD_BYTES
@@ -386,6 +471,8 @@ def kind_bytes(
     if kind == "lora":
         hidden, _, _ = lora_sizes(path)
         step = LORA_STEP_BYTES + LORA_TOKEN_BYTES * tokens * hidden * pass_layers(path)
+        if not gpu_has_nax():
+            step += tokens * delta_state_bytes(path)
         features = kept * hidden * FEATURE_BYTES
         trained = lora_parameters(path) * LORA_PARAMETER_BYTES
         if (path / "joint_head.safetensors").exists():  # Clef: the head trains too
@@ -420,7 +507,7 @@ def estimate(
         disk = sum(counts) * hidden * STATE_BYTES
         tokens = max(counts, default=0)
     if "lora" in kinds:
-        tokens, _ = lora_tokens(every, path, options)
+        tokens = lora_step_tokens(every, path, options)
         _, kept = lora_tokens(splits.fit + splits.dev, path, options)
     questions = labelled(every)
     extra = max(

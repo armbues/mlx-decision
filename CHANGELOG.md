@@ -78,6 +78,15 @@ All notable changes to this project are documented here. The format follows
   worse checks in a row, not one worse epoch.
 - The summary before a fit says LoRA takes minutes on a small model and
   hours on a large one.
+- A LoRA fit's memory estimate counts a whole training batch (up to 16
+  text examples) and each family's prompt, and on M1 to M4 Macs the
+  extra memory MLX's DeltaNet layers take there to train (about 1 MB a
+  token on d3-edge, 2 MB on the 9B models). Once its examples are
+  tokenized, the fit checks its memory again with the counted tokens
+  and stops before the first step if the run does not fit. Checked on
+  pplx flash, Base Labs, H2O-Lightning, Clef flash, d1-3B and d3-edge
+  on an M2 Ultra: the estimate is above every text fit's peak, by up to
+  about 30%.
 
 ### Fixed
 
