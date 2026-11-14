@@ -61,7 +61,10 @@ function Job({ job }) {
   const target = jobTarget(job);
   const { fraction, text } = progress(job);
   const ended = job.state === "ended";
-  const action = ended ? `Clear ${job.title}` : `Stop ${job.title}`;
+  // A LoRA fit finishes from its best check after Stop: then the button discards.
+  const discards = !ended && job.keeps && job.stop_requested;
+  const verb = ended ? "Clear" : discards ? "Discard" : "Stop";
+  const action = `${verb} ${job.title}`;
   const failed = ended && job.outcome !== "done" && job.outcome !== "cancelled";
   return html`
     <li class=${`job ${ended ? `ended ${job.outcome}` : job.state}`} data-job=${job.id}>
@@ -69,9 +72,9 @@ function Job({ job }) {
         <${Icon} />${target
           ? html`<a class="job-title" href=${target} title=${job.title}>${job.title}</a>`
           : html`<span class="job-title" title=${job.title}>${job.title}</span>`}
-        <button aria-label=${action} title=${ended ? "Clear" : "Stop"}
-                disabled=${!ended && job.stop_requested}
-                onClick=${() => (ended ? dismissJob(job.id) : stopJob(job.id))}>
+        <button aria-label=${action} title=${verb}
+                disabled=${!ended && (job.keeps ? job.discard_requested : job.stop_requested)}
+                onClick=${() => (ended ? dismissJob(job.id) : stopJob(job.id, discards))}>
           ${ended ? html`<${icons.Close} />` : html`<${icons.Stop} />`}
         </button>
       </div>

@@ -538,12 +538,20 @@ H2O_SERVE_CONFIG = {
     "max_options": 255,
     "image": {"max_images": 4, "max_pixels": 1048576, "temperature": 0.65},
 }
+# v1.4's block: two-way reading by default, with its own calibration.
+H2O_TWO_WAY = {
+    "default": "bidirectional",
+    "temperature": {"choice": 1.0, "noul": 0.5, "score": 2.0},
+    "noul_floor": 0,
+    "image_temperature": 0.9,
+}
 H2O_WORDS = ["[UNK]", "record:", "question:", "options:", "Answer:", "billing", "technical"]
 H2O_WORDS += ["sales", "refund", "please", "crash", "now", "true", "false"]
 
 
-def write_h2o_tokenizer(folder: Path) -> None:
-    """A word-level tokenizer and serve config for an H2O folder without release files."""
+def write_h2o_tokenizer(folder: Path, two_way: bool = False) -> None:
+    """A word-level tokenizer and serve config for an H2O folder without release
+    files; ``two_way`` adds v1.4's ``two_way`` block to the serve config."""
     words = H2O_WORDS + PPLX_SPECIAL + PPLX_CODES
     tokenizer = Tokenizer(
         models.WordLevel({word: i for i, word in enumerate(words)}, unk_token="[UNK]")
@@ -551,10 +559,13 @@ def write_h2o_tokenizer(folder: Path) -> None:
     tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
     tokenizer.add_special_tokens(PPLX_SPECIAL)
     tokenizer.save(str(folder / "tokenizer.json"))
-    (folder / "serve_config.json").write_text(json.dumps(H2O_SERVE_CONFIG, indent=1) + "\n")
+    config = {**H2O_SERVE_CONFIG, **({"two_way": H2O_TWO_WAY} if two_way else {})}
+    (folder / "serve_config.json").write_text(json.dumps(config, indent=1) + "\n")
 
 
-def write_h2o(folder: Path, seed: int = 0, files_from: Path | None = None) -> Path:
+def write_h2o(
+    folder: Path, seed: int = 0, files_from: Path | None = None, two_way: bool = False
+) -> Path:
     """An H2O-Lightning release folder: tiny backbone with vision tower, float32.
 
     As the release: one ``model.safetensors`` without an index, the
@@ -564,7 +575,8 @@ def write_h2o(folder: Path, seed: int = 0, files_from: Path | None = None) -> Pa
     the tokenizer, chat template, image processor and serve config; without
     it the folder gets a word-level tokenizer (``H2O_WORDS``, the prompt's
     special tokens and pplx's 255 codes as labels) and a serve config with
-    the release's settings and those labels.
+    the release's settings and those labels: v1.2.3's, which reads one-way
+    only, or with ``two_way`` v1.4's, two-way by default.
     """
     import shutil
 
@@ -597,7 +609,7 @@ def write_h2o(folder: Path, seed: int = 0, files_from: Path | None = None) -> Pa
         for name in H2O_FILES:
             shutil.copy(Path(files_from) / name, folder / name)
     else:
-        write_h2o_tokenizer(folder)
+        write_h2o_tokenizer(folder, two_way)
     (folder / "LICENSE").write_text("test licence\n")
     return folder
 

@@ -55,12 +55,6 @@ def load(
     ``fit.safetensors``: its adapters are fused into the backbone's weights
     (applied unfused when they are quantized).
     """
-    backend = load_letter(path, PRESET, max_input_tokens, vision, max_image_pixels)
-    if fit_weights is not None:
-        import mlx.core as mx
-
-        from ...adapters import load_adapters
-
-        load_adapters(backend.adapter_targets(), fit_weights)
-        mx.eval(backend.backbone.parameters())
-    return backend
+    return load_letter(
+        path, PRESET, max_input_tokens, vision, max_image_pixels, fit_weights=fit_weights
+    )

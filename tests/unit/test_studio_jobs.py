@@ -415,6 +415,98 @@ def test_a_job_stopped_by_hand_stays_cancelled_when_the_studio_stops(jobs):
     assert job.outcome == "cancelled"
 
 
+# A LoRA fit keeps what it has: Stop ends its training, Discard writes nothing.
+
+
+def lora_fit(jobs, tmp_path, steps="400", every="0.01"):
+    return fit(jobs, "-m", str(tmp_path / "pool" / "alpha"), "--method", "lora", "--epochs", "2",
+               "--steps", steps, "--every", every, "--fit-events",
+               details={"method": "lora"})  # fmt: skip
+
+
+def checked(job) -> bool:
+    return any("check" in (event.get("metrics") or {}) for event in job.events)
+
+
+def said(job, start: str) -> bool:
+    return any((event.get("message") or "").startswith(start) for event in job.events)
+
+
+def test_stop_lets_a_lora_fit_finish_from_its_best_check(jobs, workspace, tmp_path):
+    async def scenario():
+        job = await lora_fit(jobs, tmp_path)
+        assert job.keeps and job.summary()["keeps"]
+        await until(lambda: checked(job))
+        await jobs.stop(job.id)
+        assert job.stop_requested and not job.discard_requested
+        await jobs.stop(job.id)  # pressed again: nothing more
+        return await finished(job)
+
+    job = run(scenario())
+    assert job.outcome == "done" and job.returncode == 0
+    assert said(job, "stopped at step") and not job.discard_requested
+    report = json.loads((workspace.root / "models" / "fitted" / "training.json").read_text())
+    stopped = report["training"]["stopped"]
+    assert 0 < stopped["step"] < 400 and report["training"]["kept"] in report["training"]["checks"]
+    assert not (workspace.root / "models" / ".fitted.partial").exists()
+
+
+def test_discard_after_stop_writes_nothing(jobs, workspace, tmp_path):
+    async def scenario():
+        # Slow enough to be scoring still when Discard comes.
+        job = await lora_fit(jobs, tmp_path, steps="40", every="0.05")
+        await until(lambda: checked(job))
+        await jobs.stop(job.id)
+        await until(lambda: said(job, "stopped at step"))
+        await jobs.stop(job.id, discard=True)
+        assert job.discard_requested
+        return await finished(job)
+
+    job = run(scenario())
+    assert job.outcome == "cancelled" and job.last["stage"] == "cancelled"
+    assert job.returncode == 130
+    assert list((workspace.root / "models").iterdir()) == []
+
+
+def test_a_lora_fit_stopped_before_its_first_check_writes_nothing(jobs, workspace, tmp_path):
+    async def scenario():
+        job = await lora_fit(jobs, tmp_path, steps="40", every="0.05")
+        await until(lambda: len(job.events) >= 3)
+        assert not checked(job)
+        await jobs.stop(job.id)
+        return await finished(job)
+
+    job = run(scenario())
+    assert job.outcome == "cancelled" and not job.discard_requested
+    assert said(job, "stopped before the first dev check")
+    assert list((workspace.root / "models").iterdir()) == []
+
+
+def test_the_studio_stopping_discards_a_lora_fit(jobs, workspace, tmp_path):
+    async def scenario():
+        # Scoring after its training takes longer than the grace before the second interrupt.
+        job = await lora_fit(jobs, tmp_path, steps="40", every="0.1")
+        await until(lambda: checked(job))
+        await jobs.shutdown()
+        return job
+
+    job = run(scenario())
+    assert job.discard_requested and job.outcome == "interrupted"
+    assert list((workspace.root / "models").iterdir()) == []
+
+
+def test_another_kind_s_stop_is_its_discard(jobs, tmp_path):
+    async def scenario():
+        job = await fit(jobs, "--steps", "200", details={"method": "head"})
+        assert not job.keeps
+        await until(lambda: len(job.events) >= 2)
+        await jobs.stop(job.id)
+        assert job.discard_requested
+        return await finished(job)
+
+    assert run(scenario()).outcome == "cancelled"
+
+
 def test_the_studios_lines_in_stderr_are_kept(gpu, workspace):
     child = textwrap.dedent("""
         import sys, time

@@ -21,7 +21,12 @@ it does not know are ignored (the job's own arguments).
                    over -m at -o with its ``training.json``; with
                    ``training eval``, each model's load and scoring, then
                    both models' results; on a mix (--data in a folder whose
-                   dataset.json has ``mix``) both say each source too
+                   dataset.json has ``mix``) both say each source too.
+                   ``--method lora`` checks its dev loss four times an
+                   epoch and keeps what it has when stopped: its first
+                   SIGINT, once a check is out, ends the training and the
+                   fit finishes from its best check (before, nothing is
+                   written); its second cancels, its third quits at once
     (with ``data`` in the arguments, an -o ending in .jsonl is written as a
     file, a training example as ``data`` writes one; another -o as a dataset
     folder: ``dataset.json`` and a file per --split, or per part as --roles
@@ -53,7 +58,10 @@ def options(name: str) -> list[str]:
 
 
 KINDS = {"head": ["head", "calibrate"], "readout": ["readout", "calibrate"],
-         "finetune": ["finetune", "calibrate"], "calibrate": ["calibrate"]}  # fmt: skip
+         "finetune": ["finetune", "calibrate"], "calibrate": ["calibrate"],
+         "lora": ["lora", "calibrate"]}  # fmt: skip
+# A lora fit's dev checks as they went out, and where a stop ended its training.
+LORA = {"checks": [], "stopped": None}
 TEAM_LABELS = {"billing": 12, "tech": 30, "sales": 18}
 BEFORE = {"n": 12, "refused": 0, "truncated": 0, "accuracy": 0.5, "macro_f1": 0.4167,
           "ece": 0.21}  # fmt: skip
@@ -76,10 +84,39 @@ def fit_script(steps: int, output: Path) -> list[dict]:
     ]  # fmt: skip
     events += [{"stage": "before", "step": i, "total": 12, "eta_s": 12 - i} for i in range(1, 13)]
     events.append({"stage": "before", "metrics": {"team": BEFORE}})
-    if trainer != "finetune":
+    again = trainer in ("finetune", "lora")  # dev and the holdout are scored again
+    if not again:
         events += [{"stage": "features", "step": i, "total": 48, "eta_s": (48 - i) / 4}
                    for i in range(1, 49)]  # fmt: skip
-    if trainer in ("head", "finetune"):
+    if trainer == "lora":
+        events.append({"stage": "train", "message": "preparing the training examples"})
+        per = max(4, steps // epochs)
+        step, best = 0, None
+        for epoch in range(1, epochs + 1):
+            for index in range(1, per + 1):
+                step += 1
+                loss = round(1.2 / (1 + step / per) + 0.02 * (step % 3), 4)
+                events.append(
+                    {"stage": "train", "step": step, "total": per * epochs,
+                     "metrics": {"loss": loss}, "eta_s": per * epochs - step}
+                )  # fmt: skip
+                if index * 4 % per:
+                    continue
+                number = (epoch - 1) * 4 + index * 4 // per
+                # Falls to its lowest at the sixth check, then rises.
+                dev = round(0.6 + 0.05 * abs(number - 6), 4)
+                better = best is None or dev < best
+                best = dev if better else best
+                share = round(epoch - 1 + index / per, 3)
+                message = f"dev check {number} at step {step} ({share:g} epochs): dev loss {dev}"
+                check = {"check": number, "checked_step": step, "epochs": share,
+                         "dev_loss": dev, "best": better}  # fmt: skip
+                message += ", the best so far" if better else ""
+                events.append({"stage": "train", "metrics": check, "message": message})
+            row = {"epoch": epoch, "loss": round(1.0 / epoch, 4), "dev_loss": dev, "seconds": 1.0}
+            message = f"epoch {epoch}: loss {row['loss']}, dev loss {dev}"
+            events.append({"stage": "train", "metrics": row, "message": message})
+    elif trainer in ("head", "finetune"):
         if trainer == "finetune":
             events.append({"stage": "train", "message": "preparing the training examples"})
         per = max(1, steps // epochs)
@@ -102,10 +139,10 @@ def fit_script(steps: int, output: Path) -> list[dict]:
                    for i in range(1, steps + 1)]  # fmt: skip
         events.append({"stage": "train", "message": "readout for 'team'",
                        "metrics": {"question": "team", "steps": 40}})  # fmt: skip
-    if trainer == "finetune":
+    if again:
         events += [{"stage": "calibrate", "step": i, "total": 5} for i in range(1, 6)]
     events.append({"stage": "calibrate", "message": "fitting the calibration"})
-    if trainer == "finetune":
+    if again:
         events += [{"stage": "after", "step": i, "total": 12} for i in range(1, 13)]
     questions = {"team": {"before": BEFORE, "after": AFTER}}
     events.append({"stage": "after", "metrics": questions})
@@ -177,10 +214,26 @@ def write_fit(output: Path) -> None:
         epochs = int(option("--epochs", "3"))
         rows = [{"epoch": e, "loss": round(1.0 / e, 4)} for e in range(1, epochs + 1)]
         training = {"epochs": rows, "best_epoch": min(2, epochs), "stopped_early": False}
+    if kinds[0] == "lora":
+        checks = [
+            {"check": c["check"], "step": c["checked_step"], "epochs": c["epochs"],
+             "dev_loss": c["dev_loss"]}
+            for c in LORA["checks"]
+        ]  # fmt: skip
+        rows = [{"epoch": e, "loss": round(1.0 / e, 4)}
+                for e in range(1, int(checks[-1]["epochs"] + 0.999) + 1)]  # fmt: skip
+        training = {
+            "epochs": rows, "checks": checks, "kept": min(checks, key=lambda c: c["dev_loss"]),
+            "stopped_early": False, "rank": int(option("--rank", "8")),
+            "learning_rate": float(option("--learning-rate", "1e-4")),
+        }  # fmt: skip
+        if LORA["stopped"]:
+            training["stopped"] = LORA["stopped"]
     report = {
         "base": {"name": Path(option("-m")).name},
         "options": {"method": option("--method"), "kinds": kinds,
-                    "seed": int(option("--seed", "0"))},
+                    "seed": int(option("--seed", "0")),
+                    "epochs": int(option("--epochs", "2" if kinds[0] == "lora" else "3"))},
         "data": {"file": option("--data"), "examples": 60, "holdout": 12, "fit": 43, "dev": 5},
         "questions": {"team": {"before": BEFORE, "after": AFTER}},
         "training": training,
@@ -246,12 +299,17 @@ def main() -> int:
     making_data = "data" in sys.argv and output is not None
     partial = output.parent / f".{output.name}.partial" if output else None
     cancel = threading.Event()
+    stop = threading.Event()  # a lora fit's first SIGINT: it keeps what it has
+    keeps = "--fit-events" in sys.argv and option("--method") == "lora"
     interrupts = []
 
     def on_sigint(signum, frame) -> None:
         interrupts.append(time.monotonic())
         if "--deaf" in sys.argv or ("--stubborn" in sys.argv and len(interrupts) == 1):
             print(f"ignored SIGINT {len(interrupts)}", file=sys.stderr, flush=True)
+            return
+        if keeps and not stop.is_set():
+            stop.set()
             return
         if cancel.is_set():
             raise KeyboardInterrupt
@@ -280,12 +338,31 @@ def main() -> int:
         else:
             script = [{"stage": "work", "step": i, "total": steps} for i in range(1, steps + 1)]
         try:
+            ended = False  # a stop ended the training: the rest of it is left out
             for event in script:
+                training = event["stage"] == "train"
+                if ended and training:
+                    continue
                 if "step" in event or not (fitting or evaluating):
                     time.sleep(every)
                 if cancel.is_set():
                     raise KeyboardInterrupt
+                if stop.is_set() and not ended and event["stage"] in ("check", "before", "train"):
+                    if not LORA["checks"]:
+                        emit("train", message="stopped before the first dev check: nothing to keep")
+                        raise KeyboardInterrupt
+                    ended = True
+                    last = LORA["checks"][-1]
+                    done = event["step"] - 1 if "step" in event else last["checked_step"]
+                    LORA["stopped"] = {"step": done, "epochs": last["epochs"]}
+                    kept = min(LORA["checks"], key=lambda c: c["dev_loss"])
+                    emit("train", metrics={"stopped": LORA["stopped"]},
+                         message=f"stopped at step {done}: finishing from the dev check at step "
+                         f"{kept['checked_step']} (stop again to discard the run)")  # fmt: skip
+                    continue
                 emit(**event)
+                if (event.get("metrics") or {}).get("check"):
+                    LORA["checks"].append(event["metrics"])
         except KeyboardInterrupt:
             if partial and partial.is_file():
                 partial.unlink()

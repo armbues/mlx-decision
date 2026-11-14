@@ -134,6 +134,8 @@ def status_router(
                     "family": spec.family.name,
                     "fitted": spec.fit is not None,
                     "base": spec.fit.base_name if spec.fit is not None else None,
+                    # An export (a LoRA fit with its fused weights inside): what it came from.
+                    "export": exported(spec.fit) if spec.fit is not None else None,
                     "default": name == pool.default,
                     "loaded": name in loaded,
                     "convert_reason": not_convertible(spec),  # why Convert does not offer it
@@ -169,3 +171,14 @@ def status_router(
         return {"models": await asyncio.to_thread(describe)}
 
     return router
+
+
+def exported(fit) -> dict[str, str] | None:
+    """For an export (``convert`` on a LoRA fit): the fit and the base it came
+    from, as the page names them; None for any other fitted model."""
+    from ...fitted import describe_base
+
+    origin = fit.marker.get("export")
+    if not isinstance(origin, dict):
+        return None
+    return {"fit": str(origin.get("fit")), "base": describe_base(origin.get("base") or {})}

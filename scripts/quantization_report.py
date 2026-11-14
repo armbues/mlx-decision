@@ -1,5 +1,9 @@
 """Compare models (e.g. quantized copies) on the parity set; print a Markdown report.
 
+A fitted model compares as any model: a LoRA fit as the baseline and its
+exports (``convert`` on the fit) after it, with the family's ``--reference``
+for the request set.
+
 usage: python scripts/quantization_report.py BASELINE MODEL [MODEL ...] [--out FILE]
                                             [--cache DIR [--rerun]] [--reference FILE]
 
@@ -118,7 +122,9 @@ def h2o_reference(fixture: dict) -> dict:
 
 def d3_reference(fixture: dict) -> dict:
     """d3's reference in the shape of Clef's: each question's option ids (as the
-    answers name them) and probabilities; refused requests and questions left out."""
+    answers name them) and probabilities; what the release or the wire format
+    refuses left out."""
+    from mlx_decision.errors import DecisionError
     from mlx_decision.models.d3.prompt import options
     from mlx_decision.types import parse_request
 
@@ -130,7 +136,10 @@ def d3_reference(fixture: dict) -> dict:
         if "refused" in entry:
             continue
         case = cases[case_id]
-        request = parse_request({"state": case["state"], "questions": case["questions"]})
+        try:
+            request = parse_request({"state": case["state"], "questions": case["questions"]})
+        except DecisionError:
+            continue  # as the worker, which leaves such a request out too
         questions = [
             {
                 "id": question_id,
@@ -211,17 +220,23 @@ def baselabs_reference(fixture: dict, kind: str = "baselabs") -> dict:
     return reference
 
 
+def family_backend(loaded):
+    """The family's backend of a loaded model: a fitted model's (an export's) base."""
+    return getattr(loaded.backend, "base", loaded.backend)
+
+
 def answerable(loaded, request, images: bool = False):
     """The request without the questions the model refuses, or None if none is
     left. ``images``: the request's images count in each question's tokens."""
     from mlx_decision.errors import DecisionError
 
-    tokens = loaded.backend.open_images(request)[1].tokens if images else None
+    backend = family_backend(loaded)
+    tokens = backend.open_images(request)[1].tokens if images else None
     kept = {}
     for question_id, question in request.questions.items():
         one = request.model_copy(update={"questions": {question_id: question}})
         try:
-            loaded.backend.encode(one, tokens) if images else loaded.backend.encode(one)
+            backend.encode(one, tokens) if images else backend.encode(one)
         except DecisionError:
             continue
         kept[question_id] = question
@@ -241,10 +256,11 @@ def run_model(model: str, out: Path, kind: str = "clef") -> None:
     from parity_images import open_image, with_data_urls
 
     cases = cases_for(kind)
+    from mlx_decision.fitted import model_family
     from mlx_decision.hub import resolve_model_path
-    from mlx_decision.registry import detect_family
 
-    family = detect_family(resolve_model_path(model)).name
+    # A fitted model (a LoRA fit, its export) is its base's family.
+    family = model_family(resolve_model_path(model)).name
     # Clef: no image cap beyond the processor's own, as the reference.
     # H2O-Lightning: the answers before the floor, as compared.
     # d3: the 40k request, past the default limit.
@@ -289,8 +305,8 @@ def run_model(model: str, out: Path, kind: str = "clef") -> None:
         for case_id, body in bodies.items():
             try:
                 request = loaded.check(body)
-                if hasattr(loaded.backend, "open_images"):  # a text-only family has none
-                    loaded.backend.open_images(request)
+                if hasattr(family_backend(loaded), "open_images"):  # not a text-only family
+                    family_backend(loaded).open_images(request)
             except DecisionError:
                 continue
             requests[case_id] = request

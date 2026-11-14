@@ -17,7 +17,6 @@ from ...backend import BackendOutput
 from ...errors import DecisionError
 from ...types import Request
 from ..letter import LetterBackend
-from ..qwen import count_image_tokens, image_features, open_images, prepare
 from ..readout import Features, Readout, pick, read_out
 from .joint import MARKER, TooLong, plan, render
 from .prompt import options
@@ -85,17 +84,7 @@ class JointBackend(LetterBackend):
 
     def passes(self, request: Request) -> tuple[list[Chunk], list[mx.array]]:
         """Every chunk's encoding and its hidden states at the markers ([questions, hidden])."""
-        # Image sizes come from the file headers, so the input limit is checked
-        # before any image is decoded or cut into patches.
-        opened, config = [], None
-        if request.images:
-            config = self.image_config()
-            opened = open_images(request.images)
-        chunks = self.encode(
-            request, [count_image_tokens(image, index, config) for index, image in opened]
-        )
-        images = [prepare(image, index, config) for index, image in opened]
-        features = image_features(self.load_vision(), images) if images else None
+        chunks, images, features = self.prepared(request)
         hidden = []
         for chunk in chunks:
             states = self.hidden_states(chunk.input_ids, images, features)
@@ -103,6 +92,16 @@ class JointBackend(LetterBackend):
             mx.eval(at_markers)
             hidden.append(at_markers)
         return chunks, hidden
+
+    # LoRA training (``backend.Adaptable``): one pass per chunk, every question
+    # of a chunk read at its marker in that pass.
+
+    def sequence_questions(self, sequence: Chunk) -> list[tuple[str, list[str]]]:
+        return list(zip(sequence.question_ids, sequence.option_ids, strict=True))
+
+    def answer_slots(self, input_ids: list[int]) -> list[int]:
+        """The markers' positions, one per question."""
+        return [i for i, token in enumerate(input_ids) if token == self.marker]
 
     def _questions(self, request: Request):
         """(question id, option ids, hidden state) of every question, in request order."""

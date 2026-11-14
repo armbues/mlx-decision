@@ -8,7 +8,8 @@
 # given random key; ``delta`` gives the weight change on its own, and
 # ``fuse`` keeps a quantized base quantized only when asked; ``adapt`` wraps
 # named projections of modules, ``adapter_tensors`` reads the trained pairs,
-# ``load_adapters`` applies a fitted model's.
+# ``load_adapters`` applies a fitted model's; ``fused_weight`` and
+# ``read_adapters`` for fusing a fit's adapters into stored weights.
 """Low-rank adapters (LoRA) on linear layers: ``y = W x + scale * (x A) B``.
 
 ``A`` (inputs by rank) starts uniform in +-1/sqrt(inputs), ``B`` (rank by
@@ -20,6 +21,14 @@ import math
 
 import mlx.core as mx
 import mlx.nn as nn
+
+
+def fused_weight(weight: mx.array, a: mx.array, b: mx.array, scale: float) -> mx.array:
+    """``weight`` (outputs by inputs) with the update of ``a`` (inputs by rank)
+    and ``b`` (rank by outputs) added, in ``weight``'s dtype: the sum is made
+    in float32."""
+    delta = (scale * b.astype(mx.float32).T) @ a.astype(mx.float32).T
+    return (weight.astype(mx.float32) + delta).astype(weight.dtype)
 
 
 class LoRALinear(nn.Module):
@@ -78,7 +87,7 @@ class LoRALinear(nn.Module):
         output_dims, input_dims = weight.shape
         bias = "bias" in linear
         fused = nn.Linear(input_dims, output_dims, bias=bias)
-        fused.weight = (weight.astype(mx.float32) + self.delta()).astype(weight.dtype)
+        fused.weight = fused_weight(weight, self.lora_a, self.lora_b, self.scale)
         if bias:
             fused.bias = linear.bias
         if quantized and not dequantize:
@@ -117,6 +126,28 @@ def adapter_tensors(targets: list[tuple[str, nn.Module, tuple[str, ...]]]) -> di
             tensors[f"{prefix}.{name}.lora_a"] = layer.lora_a
             tensors[f"{prefix}.{name}.lora_b"] = layer.lora_b
     return tensors
+
+
+def read_adapters(path) -> tuple[dict[str, tuple[mx.array, mx.array]], float]:
+    """A fitted model's adapters (``fit.safetensors``'s ``lora.*`` tensors) as
+    ``(A, B)`` by adapted layer (``layers.N.<mlp>.<proj>``), and their scale;
+    no layers when the file holds none."""
+    found = {k[len("lora.") :]: v for k, v in mx.load(str(path)).items() if k.startswith("lora.")}
+    if not found:
+        return {}, 1.0
+    if "scale" not in found:
+        raise ValueError(f"{path}: its adapters have no scale")
+    scale = float(found.pop("scale").item())
+    layers = {name[: -len(".lora_a")] for name in found if name.endswith(".lora_a")}
+    pairs = {}
+    for layer in sorted(layers):
+        b = found.get(f"{layer}.lora_b")
+        if b is None:
+            raise ValueError(f"{path}: the adapter for {layer} has no lora_b")
+        pairs[layer] = (found[f"{layer}.lora_a"], b)
+    if 2 * len(pairs) != len(found):
+        raise ValueError(f"{path}: its adapters are not pairs of lora_a and lora_b")
+    return pairs, scale
 
 
 def load_adapters(targets: list[tuple[str, nn.Module, tuple[str, ...]]], path) -> int:

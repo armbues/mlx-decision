@@ -39,6 +39,10 @@ export function megapixels(pixels) {
   return `${value >= 1 ? value.toFixed(1).replace(/\.0$/, "") : value.toFixed(2)} MP`;
 }
 
+// Where a fitted model comes from, in a few words: its base, or for an export
+// (a LoRA fit whose fused weights travel with it) the fit it was exported from.
+export const fittedOn = (model) => (model.export ? `exported from ${model.export.fit}` : `fitted on ${model.base}`);
+
 export function plural(count, one, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
 }

@@ -102,7 +102,9 @@ def plan_lines(metrics: dict[str, Any]) -> list[str]:
         lines.append(f"labels: {question_id}: {listed}")
     kinds = metrics["kinds"]
     lines.append("method: " + ", then ".join(kinds))
-    lines += method_lines(kinds[0], metrics.get("method"), metrics.get("lora_offered", False))
+    lines += method_lines(
+        kinds[0], metrics.get("method"), metrics.get("lora_offered", False), metrics.get("family")
+    )
     estimate = metrics["estimate"]
     text = f"memory: about {estimate['peak_gb']} GB at the peak"
     if estimate.get("disk_gb"):
@@ -111,17 +113,19 @@ def plan_lines(metrics: dict[str, Any]) -> list[str]:
     return lines
 
 
-def method_lines(kind: str, asked: str | None, lora_offered: bool) -> list[str]:
-    """What the fit's kind does (naming ``auto``'s pick) and, where the family
-    takes it and it is not the one asked for, the LoRA path."""
-    from .plan import DOES
+def method_lines(
+    kind: str, asked: str | None, lora_offered: bool, family: str | None = None
+) -> list[str]:
+    """What the fit's kind does for ``family`` (naming ``auto``'s pick) and, where
+    the family takes it and it is not the one asked for, the LoRA path."""
+    from .plan import does
 
-    does = DOES.get(kind)
+    text = does(kind, family)
     lines = []
-    if does is not None:
-        lines.append(f"  {'auto picked ' if asked == 'auto' else ''}{kind}: {does}")
+    if text is not None:
+        lines.append(f"  {'auto picked ' if asked == 'auto' else ''}{kind}: {text}")
     if lora_offered and kind != "lora":
-        lines.append(f"  --method lora {DOES['lora']}")
+        lines.append(f"  --method lora {does('lora', family)}")
     return lines
 
 
@@ -142,6 +146,34 @@ def interrupt_cancels(stream: TextIO) -> Iterator[threading.Event]:
     previous = signal.signal(signal.SIGINT, handler)
     try:
         yield flag
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+@contextmanager
+def interrupt_stops(stream: TextIO) -> Iterator[tuple[threading.Event, threading.Event]]:
+    """A fit's two flags: the first Ctrl-C sets ``stop`` (the run stops at its
+    next step; a LoRA fit that has checked its dev loss keeps its best check
+    and finishes, anything else writes nothing), the second ``cancel`` (the
+    run is discarded at its next step); a third interrupts at once. The
+    previous handler is restored after."""
+    stop, cancel = threading.Event(), threading.Event()
+
+    def handler(signum, frame) -> None:
+        if cancel.is_set():
+            signal.signal(signal.SIGINT, previous)
+            raise KeyboardInterrupt
+        if stop.is_set():
+            cancel.set()
+            stream.write("\ndiscarding the run at its next step (Ctrl-C again to quit now)\n")
+        else:
+            stop.set()
+            stream.write("\nstopping after the current step (Ctrl-C again to discard the run)\n")
+        stream.flush()
+
+    previous = signal.signal(signal.SIGINT, handler)
+    try:
+        yield stop, cancel
     finally:
         signal.signal(signal.SIGINT, previous)
 
@@ -197,6 +229,18 @@ def source_lines(rows: list[tuple[str, str, int, list[str]]], names: list[str]) 
     return lines
 
 
+def kept_line(training: dict[str, Any], epochs: int | None) -> str:
+    """Which dev check a lora fit kept, and what ended its training early."""
+    kept = training["kept"]
+    of = f" of {epochs}" if epochs else ""
+    text = f"kept the dev check at step {kept['step']:,} ({kept['epochs']:g}{of} epochs)"
+    if training.get("stopped"):
+        text += f"; stopped at step {training['stopped']['step']:,}"
+    elif training.get("stopped_early"):
+        text += "; stopped early: two checks in a row were worse than the best"
+    return text
+
+
 def format_fit(report: dict[str, Any], path: str) -> str:
     """A fit's report: per question, the metrics before and after on the examples
     that score the report (the holdout or the validation data); for a mix, then
@@ -240,6 +284,8 @@ def format_fit(report: dict[str, Any], path: str) -> str:
         if training.get("stopped_early"):
             text += " (stopped early: dev loss rose)"
         lines.append(text)
+    if "kept" in training:  # a lora fit keeps its best dev check
+        lines.append(kept_line(training, options.get("epochs")))
     for question in training.get("questions", []):
         if "skipped" in question:
             lines.append(f"readout {question['question']}: none ({question['skipped']})")

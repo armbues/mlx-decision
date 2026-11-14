@@ -310,6 +310,13 @@ Mac); the copy then runs on smaller Macs.
 [`download --bits`](#getting-a-model-download) stores a uniform copy without the
 full-size download.
 
+`convert -m FITTED` on a model fitted with `lora` exports it: the
+adapters are fused into a copy of the base's weights, quantized with the
+same flags or kept as stored, and the output is a fitted model that
+carries those weights and so answers without the base
+([Exporting a LoRA fit](TRAINING.md#exporting-a-lora-fit)). A fitted
+model of another kind is refused, with the reason.
+
 Ctrl-C stops `convert` at the next tensor; nothing is written. `--events`
 prints the progress as JSON lines (stages `load`, `convert` with tensors
 as steps, `write` and `done`).

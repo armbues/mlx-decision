@@ -51,12 +51,15 @@ export function applyEvent({ job: id, index, event }) {
   for (const listener of listeners) listener(id, index, event);
 }
 
-export async function stopJob(id) {
+// Stop a job. A LoRA fit (``job.keeps``) ends its training and finishes from its
+// best check; ``discard`` stops it with nothing written, also after its Stop.
+export async function stopJob(id, discard = false) {
   try {
-    const { job } = await api(`/jobs/${encodeURIComponent(id)}/stop`, { method: "POST" });
+    const body = discard ? { discard: true } : undefined;
+    const { job } = await api(`/jobs/${encodeURIComponent(id)}/stop`, { method: "POST", body });
     applyJob(job);
   } catch (error) {
-    toast(`Could not stop the job: ${error.message}`);
+    toast(`Could not ${discard ? "discard" : "stop"} the job: ${error.message}`);
   }
 }
 

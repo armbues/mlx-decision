@@ -261,6 +261,7 @@ def convert_text_weights(
     lm_head: bool = True,
     on_step: Callable[[int, int], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    changed: Callable[[str, mx.array], mx.array] | None = None,
 ) -> dict | None:
     """Write the text model of ``shards`` to ``output``, quantized when ``bits`` is set.
 
@@ -272,7 +273,9 @@ def convert_text_weights(
     models saved without them, or an untied head left out). Returns the
     config's ``quantization`` entry, or None. ``on_step(done, total)`` hears
     each output tensor; once ``cancelled()`` is true, the next source tensor
-    raises ``Cancelled``.
+    raises ``Cancelled``. ``changed(name, value)`` gives the tensor to write
+    for a source tensor (by the model's name for it), before any
+    quantization: how a fit's adapters are fused in.
     """
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -317,6 +320,8 @@ def convert_text_weights(
             value = weights.pop(name)
             if cancelled is not None and cancelled():
                 raise Cancelled()
+            if changed is not None:
+                value = changed(name, value)
             layer = name.removesuffix(".weight")
             if layer in quantized and name != layer:
                 parts = mx.quantize(value, group_size, bits, mode=mode)

@@ -56,7 +56,7 @@ def test_the_form_and_start_fit(studio, page):
     name = form.locator("#fit-name")
     expect(name).to_have_value("tiny-clef-support")
 
-    form.locator(".adv summary").click()
+    form.locator(".adv:not(.lora-options) summary").click()
     expect(form.locator("#fit-epochs")).to_be_visible()  # the head trains in epochs
     form.locator("#fit-holdout").fill("25")
     form.locator("#fit-holdout").press("Tab")
@@ -89,7 +89,7 @@ def test_the_calibration_choice(studio, page):
     form = page.locator(".fit-form")
     form.locator("#fit-data").select_option("support")
     form.locator("#fit-base").select_option("tiny-clef")
-    form.locator(".adv summary").click()
+    form.locator(".adv:not(.lora-options) summary").click()
     select = form.locator("#fit-calibration")
     expect(select).to_have_value("auto")
     expect(select.locator("option")).to_have_text(["auto", "full", "temperature", "none"])
@@ -245,7 +245,8 @@ def test_lora_is_offered_beside_the_methods_with_its_own_start(make_studio, page
     expect(form.locator(".method[data-method='readout']")).to_have_attribute("aria-checked", "true")
     panel = form.locator(".lora-panel")
     expect(panel.locator(".mt b")).to_have_text("Adapt the network itself (LoRA)")
-    expect(panel).to_contain_text("Takes minutes, not seconds.")
+    expect(panel).to_contain_text("with its answer rows")
+    expect(panel).to_contain_text("Takes minutes on a small model, hours on a large one")
     expect(panel).to_contain_text(re.compile(r"Memory at the peak\s*about [\d.]+ (MB|GB)"))
     expect(panel.locator(".fit")).to_have_text("Fits this Mac")
     summary = panel.locator(".lora-options summary")
@@ -274,10 +275,13 @@ def test_lora_is_offered_beside_the_methods_with_its_own_start(make_studio, page
     assert argv[argv.index("--learning-rate") + 1] == "3e-05"
     page.locator(".sidebar .job").get_by_role("button", name=re.compile("^Stop ")).click()
     expect(page.locator(".sidebar .job small")).to_have_text("Stopped")
-    # A family without LoRA shows no panel.
+    # Clef has it beside its head fit; a family without LoRA shows no panel.
     page.locator(".run-btn", has_text="New Fit").click()
     form.locator("#fit-base").select_option("tiny-clef")
     expect(form.locator(".method .mt b")).to_have_text(["Head", "Calibrate"])
+    expect(form.locator(".lora-panel")).to_contain_text("together with its decision head")
+    form.locator("#fit-base").select_option("fake")
+    expect(form.locator(".method .mt b")).to_have_text(["Calibrate"])
     expect(form.locator(".lora-panel")).to_have_count(0)
 
 

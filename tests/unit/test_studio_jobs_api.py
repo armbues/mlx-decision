@@ -296,6 +296,56 @@ def test_stop_ends_the_job_and_leaves_no_folder(studio):
     assert studio.post("/v1/systemone", json=BODY).status_code == 200  # the GPU is back
 
 
+def test_a_lora_fit_s_stop_keeps_and_its_discard_writes_nothing(tmp_path):
+    """A LoRA fit (``keeps``): Stop ends its training and it finishes; with
+    ``discard`` in the body, also after Stop, nothing is written."""
+    from tiny_models import write_d3
+
+    write_d3(tmp_path / "models" / "tiny-d3")
+    pool = ModelPool(discover([tmp_path / "models"]), budget=10**9)
+    app = create_studio(pool, workspace=tmp_path / "ws", config=Config(tmp_path / "config.toml"))
+    write_data(tmp_path / "ws" / "data" / "tickets.jsonl")
+    jobs = app.state.jobs
+    jobs.command = [sys.executable, str(FAKE_JOB), "--steps", "40", "--every", "0.05",
+                    "--fit-events"]  # fmt: skip
+    jobs.stop_grace = jobs.kill_grace = 0.6
+    fit = {"kind": "fit", "model": "tiny-d3", "data": "tickets", "method": "lora"}
+
+    def events(job_id: str) -> list[dict]:
+        return jobs.jobs[job_id].events
+
+    def checked(job_id: str) -> bool:
+        return any("check" in (event.get("metrics") or {}) for event in events(job_id))
+
+    def stopped(job_id: str) -> bool:
+        return any("stopped" in (event.get("metrics") or {}) for event in events(job_id))
+
+    with TestClient(app, base_url=HERE, client=("127.0.0.1", 50000)) as client:
+        client.get(f"/?token={app.state.session.token}")
+        # Stop: the fit finishes from its best check.
+        job = start(client, **fit, name="kept").json()["job"]
+        assert job["keeps"] is True
+        wait_until(lambda: checked(job["id"]))
+        answer = stop(client, job["id"]).json()["job"]
+        assert answer["stop_requested"] is True and answer["discard_requested"] is False
+        found = wait_for(client, job["id"])
+        assert found["job"]["outcome"] == "done"
+        report = client.get(f"/studio/api/jobs/{job['id']}/report").json()["report"]
+        assert report["training"]["stopped"]["step"] > 0
+        # Stop, then Discard: nothing is written.
+        job = start(client, **fit, name="dropped").json()["job"]
+        wait_until(lambda: checked(job["id"]))
+        stop(client, job["id"])
+        wait_until(lambda: stopped(job["id"]))
+        refused = client.post(f"/studio/api/jobs/{job['id']}/stop", json={"discard": "yes"})
+        assert refused.status_code == 400 and refused.json()["error"]["param"] == "discard"
+        answer = client.post(f"/studio/api/jobs/{job['id']}/stop", json={"discard": True})
+        assert answer.json()["job"]["discard_requested"] is True
+        found = wait_for(client, job["id"])
+        assert found["job"]["outcome"] == "cancelled"
+        assert not (tmp_path / "ws" / "models" / "dropped").exists()
+
+
 def test_stop_while_waiting_for_the_gpu(studio):
     gpu = studio.app_state.gpu
     started = threading.Event()

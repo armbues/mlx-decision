@@ -12,7 +12,7 @@ import { html } from "htm/preact";
 import { splitOption } from "../datasets/splits.js";
 import { api } from "../api.js";
 import { useSummary } from "../datasets/summary.js";
-import { docsLink, plural, size } from "../format.js";
+import { docsLink, fittedOn, plural, size } from "../format.js";
 import { gpuJob } from "../store/jobs.js";
 import { remembered } from "../store/prefs.js";
 import { href, navigate } from "../router.js";
@@ -442,7 +442,7 @@ export function FitForm() {
             ${list.length === 0
               ? html`<${NoModels} />`
               : html`<select id="fit-base" value=${baseName.value ?? ""} onChange=${(event) => (base.value = event.target.value)}>
-                  ${list.map((model) => html`<option value=${model.name}>${model.name}${model.fitted ? ` (fitted on ${model.base})` : ""}</option>`)}
+                  ${list.map((model) => html`<option value=${model.name}>${model.name}${model.fitted ? ` (${fittedOn(model)})` : ""}</option>`)}
                 </select>`}
             ${result && html`<span class="hint">${result.family}${result.base !== baseName.value ? ` · its base ${result.base}; the fit is replaced` : ""}</span>`}
           </div></div>

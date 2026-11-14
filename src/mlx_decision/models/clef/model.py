@@ -1,7 +1,7 @@
 """The Clef backend: Qwen3.5 backbone (text and, on demand, vision) plus joint schema head."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import mlx.core as mx
@@ -9,18 +9,25 @@ from mlx.utils import tree_flatten, tree_unflatten
 
 from ...backbones.qwen3_5.load import has_vision_weights, load_text_model
 from ...backbones.qwen3_5.tokenizer import load_tokenizer
-from ...backend import BackendOutput, Capabilities
+from ...backend import BackendOutput, Capabilities, TrainingPass
 from ...types import Request
 from ..prefix import DEFAULT_PREFIX_CACHE_GB, PrefixCache, prefix_key
 from ..qwen import (
+    adapter_targets,
     count_image_tokens,
+    decoder_layer,
     image_config,
+    image_features,
     image_inputs,
     image_pixel_limit,
+    load_fit_adapters,
     open_images,
+    place_images,
     precision,
     prepare,
+    text_hidden,
 )
+from ..readout import Features
 from .encode import DEFAULT_MAX_LENGTH, IMAGE_PAD, EncodedQuestion, encode_request
 from .head import JointSchemaHead
 
@@ -149,6 +156,80 @@ class ClefBackend:
             truncated=inputs.truncated,
         )
 
+    # LoRA training (``backend.Adaptable`` and ``HeadAdaptable``): the adapters
+    # and the head train together, the head reading the adapted network's pass.
+
+    @property
+    def decoder_layer(self) -> type:
+        return decoder_layer(self.backbone)
+
+    def network(self):
+        return self.backbone
+
+    def adapter_targets(self):
+        """The MLP projections of every decoder layer."""
+        return adapter_targets(self.backbone)
+
+    def training_passes(self, request: Request) -> list[TrainingPass]:
+        """The request as one pass: its token ids, the questions' option ids and,
+        in ``frozen``, the head's inputs without the hidden states and the
+        images' vision features (computed now, evaluated) with their grids."""
+        opened, config = [], None
+        if request.images:
+            config = image_config(self.path, self.max_image_pixels)
+            opened = open_images(request.images)
+        encoded = self.encode(request, opened, config)
+        features = grids = None
+        if opened:
+            images = [prepare(image, index, config) for index, image in opened]
+            features = image_features(self.load_vision(), images)
+            mx.eval(features)
+            grids = [image.grid for image in images]
+        inputs = HeadInputs(None, mx.array(encoded.input_ids), encoded.questions, encoded.truncated)
+        questions = {
+            question.question_id: Features(
+                list(question.option_ids), None, None, [], 1.0, encoded.truncated
+            )
+            for question in encoded.questions
+        }
+        return [
+            TrainingPass(
+                list(encoded.input_ids),
+                questions,
+                (inputs, features, grids),
+                images=features is not None,
+                truncated=encoded.truncated,
+            )
+        ]
+
+    def pass_hidden(self, passes: list[TrainingPass]) -> list[mx.array]:
+        """Every token's hidden states of each pass (``[tokens, width]``, float32,
+        what the head reads): a pass with images alone, text passes as one
+        right-padded batch. (Serving with kept prefixes runs the state and the
+        rest as two passes: the same states, the backbone being causal.)"""
+        if any(p.images for p in passes):
+            if len(passes) != 1:
+                raise ValueError("a pass with images runs alone")
+            (single,) = passes
+            _, features, grids = single.frozen
+            merge = self.load_vision().args.spatial_merge_size
+            embeddings, positions = place_images(
+                self.backbone, self.tokenizer, single.tokens, features, grids, merge
+            )
+            hidden = self.backbone(mx.array(single.tokens)[None], embeddings[None], positions)
+            return [hidden[0].astype(mx.float32)]
+        hidden = text_hidden(self.backbone, [p.tokens for p in passes])
+        return [hidden[row, : p.length].astype(mx.float32) for row, p in enumerate(passes)]
+
+    def pass_logits(self, passed: TrainingPass, hidden: mx.array) -> list[mx.array]:
+        """The head's logits per question of a pass, from its hidden states."""
+        return self.head_logits(replace(passed.frozen[0], hidden=hidden))
+
+    def load_head(self, file: Path) -> None:
+        """A head fit's tensors (``fit.safetensors``) loaded over the head."""
+        load_fitted_head(self.head, Path(file))
+        mx.eval(self.head.parameters())
+
     def _reusing_prefix(self, encoded, images, config):
         """Hidden states of the whole input, the prefix's taken from the cache if kept.
 
@@ -255,7 +336,8 @@ def load(
     after a request's state), so a request with a state seen recently and
     other questions computes only its questions; 0 turns reuse off.
     ``fit_weights`` is a fitted model's ``fit.safetensors``, whose trained head
-    replaces the release's.
+    replaces the release's; a LoRA fit's adapters are fused into the
+    backbone's weights (applied unfused when they are quantized).
     """
     if max_image_pixels is not None and max_image_pixels < 32 * 32:
         raise ValueError("max_image_pixels must be at least 1024 (one image token)")
@@ -272,6 +354,7 @@ def load(
     head.load_weights(str(path / "joint_head.safetensors"), strict=True)
     if fit_weights is not None:
         load_fitted_head(head, Path(fit_weights))
+        load_fit_adapters(backbone, Path(fit_weights))
     head.eval()
     mx.eval(head.parameters())
     tokenizer = load_tokenizer(path)

@@ -22,6 +22,7 @@ from typing import Any
 import mlx.core as mx
 
 from .. import __version__
+from ..backend import Readable
 from ..data.dataset import digest_file, read_for
 from ..data.format import Example, image_files, training_splits
 from ..errors import DecisionError
@@ -31,6 +32,7 @@ from ..fitted import (
     FittedBackend,
     base_reference,
     fingerprint,
+    is_embedded,
     open_folder,
     option_ids,
     partial_folder,
@@ -153,6 +155,8 @@ def _base(model: str | Path) -> _Base:
     if detect_family(path) is FITTED:
         folder = open_folder(path)  # its fit is replaced, its base kept
         reference = folder.marker["base"]
+        if is_embedded(reference):  # an export's weights: named by where they are
+            reference = {"path": str(folder.base.resolve())}
         return _Base(folder.base, reference, folder.marker["fingerprint"], folder.family,
                      folder.base_name, folder)  # fmt: skip
     reference = base_reference(model, path)
@@ -524,18 +528,24 @@ def _start_readouts(origin: _Base) -> Fit | None:
 
 
 def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, rest: float,
-          early_stop: bool):  # fmt: skip
+          early_stop: bool, stopped=None, discarded=None):  # fmt: skip
     """Adapters and the fitted questions' readouts trained on the fit part (dev
-    picks the epoch); the network holds the kept epoch's adapters afterwards.
-    ``settings``: epochs, learning rate, rank."""
-    from ..backend import Adaptable
+    picks the check); the network holds the kept check's adapters afterwards.
+    A family that answers from a head (Clef) trains it in the readouts'
+    place, starting from a fitted base's head when the base is a head fit.
+    ``settings``: epochs, learning rate, rank. While it trains, ``stopped()``
+    ends the training and keeps the best dev check (the report's ``stopped``
+    says where), and only ``discarded()`` cancels; before, both do
+    (``cancelled``)."""
+    from ..backend import Adaptable, HeadAdaptable
     from ..models.readout import Readout
     from . import lora
 
     backend = model.backend
     if not isinstance(backend, Adaptable):
         raise ValueError(f"{backend.name} cannot be fitted with lora")
-    start = _start_readouts(origin)
+    heads = isinstance(backend, HeadAdaptable)
+    start = None if heads else _start_readouts(origin)
     fit = Fit([])
     rows: list = []
     biases: list = []
@@ -557,6 +567,10 @@ def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, r
                 golds = {}
                 for question_id, features in passed.questions.items():
                     if question_id not in example.labels:
+                        continue
+                    if heads:  # the head scores it: no rows of its own
+                        gold = example.gold(question_id, features.option_ids)
+                        golds[question_id] = (0, gold)
                         continue
                     question = FitQuestion.of(question_id, request.questions[question_id])
                     index = fit.add(question)
@@ -597,29 +611,54 @@ def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, r
         why = f": {first_refusal.message}" if first_refusal is not None else ""
         raise ValueError(f"no training examples to fit adapters on{why}")
     rank = settings["rank"]
+    head_start = None
+    if heads:
+        head_start = _fitted_head(origin)
+        if head_start is not None:
+            backend.load_head(head_start)
+            emit(Event("train", message=f"the head starts from {origin.fitted.path.name}'s"))
     adapter_count = lora.add_adapters(backend, rank, seed=seed)
-    trainee = lora.Trainee(backend.network(), rows, biases)
+    trainee = lora.Trainee(backend.network(), rows, biases, backend.head if heads else None)
     on_step, on_epoch = _reporters(emit, rest)
-    trained = lora.train(
-        backend,
-        trainee,
-        fit_items,
-        dev_items,
-        epochs=settings["epochs"],
-        learning_rate=settings["learning_rate"],
-        seed=seed,
-        early_stop=early_stop,
-        on_step=on_step,
-        on_epoch=on_epoch,
-        cancelled=cancelled,
-    )
+    try:
+        trained = lora.train(
+            backend,
+            trainee,
+            fit_items,
+            dev_items,
+            epochs=settings["epochs"],
+            learning_rate=settings["learning_rate"],
+            seed=seed,
+            early_stop=early_stop,
+            on_step=on_step,
+            on_epoch=on_epoch,
+            on_check=_check_reporter(emit),
+            cancelled=cancelled if stopped is None else discarded,
+            stopped=stopped,
+        )
+    except Cancelled:
+        if stopped is not None and stopped() and not (discarded is not None and discarded()):
+            emit(Event("train", message="stopped before the first dev check: nothing to keep"))
+        raise
+    if trained.interrupted is not None:
+        where, kept = trained.interrupted, trained.kept
+        emit(
+            Event(
+                "train",
+                metrics={"stopped": where, "kept": kept},
+                message=f"stopped at step {where['step']:,}: finishing from the dev check at "
+                f"step {kept['step']:,} (stop again to discard the run)",
+            )
+        )
     for index, (row, bias) in enumerate(trained.readouts):
         if index not in varies:
             fit.readouts[index] = Readout(list(first[index].option_ids), row, bias)
     report = {
         "epochs": trained.epochs,
-        "best_epoch": trained.best,
+        "checks": trained.checks,
+        "kept": trained.kept,
         "stopped_early": trained.stopped,
+        **({"stopped": trained.interrupted} if trained.interrupted is not None else {}),
         "rank": rank,
         "scale": lora.scale_for(rank),
         "learning_rate": settings["learning_rate"],
@@ -627,11 +666,30 @@ def _lora(model, splits, origin: _Base, settings: dict, seed, emit, cancelled, r
         "adapter_parameters": adapter_count,
         "trainable_parameters": trained.parameters,
         "examples": trained.examples,
-        "seconds_per_example": round(trained.seconds / len(trained.epochs) / trained.examples, 5),
+        "seconds_per_example": round(trained.seconds / max(trained.passes, 1), 5),
     }
     tensors = {f"lora.{name}": value for name, value in trained.adapters.items()}
     tensors["lora.scale"] = mx.array(lora.scale_for(rank), dtype=mx.float32)
+    if heads:
+        from mlx.utils import tree_flatten
+
+        head = dict(tree_flatten(backend.head.parameters()))
+        tensors |= {f"head.{name}": value for name, value in head.items()}
+        report["head_parameters"] = sum(value.size for value in head.values())
+        report["head_start"] = "fitted" if head_start is not None else "release"
     return fit, tensors, report
+
+
+def _fitted_head(origin: _Base) -> Path | None:
+    """The fitted base's ``fit.safetensors`` when the base is a head fit: its head
+    is where a LoRA fit's starts. (A LoRA fit's head belongs to its adapters,
+    which a new fit does not keep, so it starts from the release's.)"""
+    if origin.fitted is None:
+        return None
+    from ..fitted import FIT_FILE
+
+    kinds = origin.fitted.kinds
+    return origin.fitted.path / FIT_FILE if "head" in kinds and "lora" not in kinds else None
 
 
 def _matching(start: Fit | None, question: FitQuestion, features):
@@ -665,12 +723,38 @@ def _reporters(emit, rest: float):
         emit(Event("train", step, total, metrics={"loss": round(loss, 4)}, eta_s=eta))
 
     def on_epoch(row: dict) -> None:
-        message = f"epoch {row['epoch']}: loss {row['loss']}, dev loss {row['dev_loss']}"
+        message = f"epoch {row['epoch']}: loss {row['loss']}"
+        if row.get("dev_loss") is not None:
+            message += f", dev loss {row['dev_loss']}"
         if row.get("stopped"):
             message += "; stopping early (dev loss rose)"
         emit(Event("train", metrics=row, message=message))
 
     return on_step, on_epoch
+
+
+def _check_reporter(emit):
+    """``on_check`` of a LoRA fit, as an event: the dev loss at one of its checks."""
+
+    def on_check(check: dict) -> None:
+        message = (
+            f"dev check {check['check']} at step {check['step']:,} "
+            f"({check['epochs']:g} epochs): dev loss {check['dev_loss']}"
+        )
+        if check["best"]:
+            message += ", the best so far"
+        if check["stopped"]:
+            message += "; stopping early (two checks in a row worse than the best)"
+        metrics = {
+            "check": check["check"],
+            "checked_step": check["step"],
+            "epochs": check["epochs"],
+            "dev_loss": check["dev_loss"],
+            "best": check["best"],
+        }
+        emit(Event("train", metrics=metrics, message=message))
+
+    return on_check
 
 
 def _size(count: int) -> str:
@@ -883,9 +967,10 @@ def check_memory(prepared: Prepared, kinds: list[str], head_only: bool) -> None:
         smaller = []
         if "finetune" in kinds and not head_only:
             smaller.append(("training the head alone (--head-only", kinds, True))
-        if "lora" in kinds:
-            readout = [kind if kind != "lora" else "readout" for kind in kinds]
-            smaller.append(("a readout fit (--method readout", readout, False))
+        if "lora" in kinds:  # the family's own kind: a readout fit, Clef's head fit
+            main = plan.MAIN_KIND.get(origin.family.name, "readout")
+            lighter = [kind if kind != "lora" else main for kind in kinds]
+            smaller.append((f"a {main} fit (--method {main}", lighter, False))
         if kinds != ["calibrate"]:
             smaller.append(("a calibration alone (--method calibrate", ["calibrate"], False))
         weights = required_bytes(origin.path, prepared.load_options)
@@ -917,6 +1002,7 @@ def fit(
     rank: int | None = None,
     on_event: Callable[[Event], None] | None = None,
     cancel: Callable[[], bool] | None = None,
+    stop: Callable[[], bool] | None = None,
     overwrite: bool = False,
     **load_options,
 ) -> FitResult:
@@ -937,7 +1023,11 @@ def fit(
     ``temperature`` or ``none``, see ``CALIBRATIONS``; ``none`` with
     ``method="calibrate"`` is refused). ``on_event`` receives the progress;
     ``cancel()`` (a callable, or a ``threading.Event``) stops the run at the
-    next step with ``Cancelled``. ``load_options`` go to the base's loader.
+    next step with ``Cancelled``. ``stop()`` (the same) ends a ``lora`` fit's
+    training at the next step once it has checked its dev loss, and the run
+    finishes from the best check (calibration, scoring, the folder; the
+    report's ``training.stopped`` says where); before the first check, and
+    for the other kinds, it cancels. ``load_options`` go to the base's loader.
 
     Raises ``DataError`` for unusable data (naming the line), ``ValueError``
     for a kind the family does not take, ``ModelTooLargeError`` when the run
@@ -947,14 +1037,23 @@ def fit(
     started = time.perf_counter()
     seconds: dict[str, float] = {}
     stage_start = started
-    cancelled = getattr(cancel, "is_set", cancel)
+    discarded = getattr(cancel, "is_set", cancel)
+    stopped = getattr(stop, "is_set", stop)
+    keeping = False  # a stop ended the training with a dev check kept: the run finishes
+
+    def cancelled() -> bool:
+        """The run is to end with nothing written: ``cancel``, or a ``stop``
+        with nothing to keep."""
+        if discarded is not None and discarded():
+            return True
+        return stopped is not None and stopped() and not keeping
 
     def emit(event: Event) -> None:
         if on_event is not None:
             on_event(event)
 
     def check_cancel() -> None:
-        if cancelled is not None and cancelled():
+        if cancelled():
             raise Cancelled()
 
     def finish_stage(stage: str) -> None:
@@ -973,6 +1072,12 @@ def fit(
         base, data, validation=validation, holdout=holdout, seed=seed, load_options=load_options
     )
     source, held, origin, splits = prepared.source, prepared.held, prepared.origin, prepared.splits
+    if origin.path.resolve().is_relative_to(output.resolve()):
+        # An export's weights are inside it: replacing the folder would remove them.
+        raise ValueError(
+            f"{output} holds the weights this fit starts from ({origin.path}); "
+            "write the fitted model to another folder"
+        )
     kinds = check_calibration(calibration, plan.resolve(origin.family.name, method))
     if head_only and "finetune" not in kinds:
         raise ValueError("head_only applies to finetune")
@@ -1008,6 +1113,7 @@ def fit(
                 "kinds": kinds,
                 "method": method,
                 "lora_offered": origin.family.name in plan.LORA_FAMILIES,
+                "family": origin.family.name,
                 "estimate": estimate.as_json(),
                 "source": source.source,
                 "validation": held.source if held is not None else None,
@@ -1100,19 +1206,25 @@ def fit(
                 "rank": lora.RANK if rank is None else rank,
             }
             fit_, tensors, training_report = _lora(
-                model, splits, origin, settings, seed, emit, cancelled, rest, early_stop
-            )
+                model, splits, origin, settings, seed, emit, cancelled, rest, early_stop,
+                stopped=stopped, discarded=discarded,
+            )  # fmt: skip
+            keeping = "stopped" in training_report
             adapter_meta = {
                 "rank": settings["rank"],
                 "scale": training_report["scale"],
                 "targets": "mlp",
             }
             finish_stage("train")
-            # The adapted network and the trained readouts: dev fits the
-            # calibration, the holdout scores the report.
-            reader = FittedBackend(output.name, model.backend, fit_, origin.reference)
-            calibration_scored = reread(scoring("calibrate", splits.dev, True), reader.readouts)
-            after_scored = reread(scoring("after", splits.holdout, True), reader.readouts)
+            # The adapted network and the trained readouts (or head): dev fits
+            # the calibration, the holdout scores the report.
+            if isinstance(model.backend, Readable):
+                reader = FittedBackend(output.name, model.backend, fit_, origin.reference)
+                calibration_scored = reread(scoring("calibrate", splits.dev, True), reader.readouts)
+                after_scored = reread(scoring("after", splits.holdout, True), reader.readouts)
+            else:
+                calibration_scored = scoring("calibrate", splits.dev)
+                after_scored = scoring("after", splits.holdout)
             training_scored = calibration_scored  # what the report counts: dev, as trained
         elif trainer is not None:
             # After training, dev and the holdout are scored again at the speed the

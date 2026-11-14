@@ -13,7 +13,12 @@ else it ``failed`` (with the end of its stderr). A Stop that comes after
 Stop sends SIGINT (the CLI stops at its next step and writes nothing), a
 second one after ``stop_grace`` seconds (it stops at once), then SIGKILL
 after ``kill_grace`` more, and removes what a killed write leaves beside
-the job's output. The process runs in its own session, so a Ctrl-C in the
+the job's output. A LoRA fit keeps what it has when stopped (``Job.keeps``):
+Stop sends it one SIGINT, on which it ends its training, keeps its best dev
+check and finishes (or, before its first check, writes nothing), and the
+escalation above is its Discard (its second SIGINT discards the run, a
+third stops at once). The Studio's shutdown discards. The process runs in
+its own session, so a Ctrl-C in the
 Studio's terminal reaches only the Studio, which stops its jobs before it
 exits. Its stdin is a pipe the Studio never writes to: if the Studio is
 killed, the pipe closes and the CLI stops by itself (``watchdog``; the job
@@ -120,6 +125,7 @@ class Job:
     started: str | None = None
     ended: str | None = None
     stop_requested: bool = False
+    discard_requested: bool = False  # the stop that writes nothing is under way
     stopped_by_user: bool = False  # Stop pressed, not the Studio's shutdown
     returncode: int | None = None
     wrote: str | None = None  # a fit's report's SHA-256: which fit its folder holds
@@ -131,6 +137,12 @@ class Job:
     @property
     def last(self) -> dict[str, Any] | None:
         return self.events[-1] if self.events else None
+
+    @property
+    def keeps(self) -> bool:
+        """Whether a stop lets it finish from what it has (a LoRA fit: its best
+        dev check), so that Discard is the stop that writes nothing."""
+        return self.kind == "fit" and self.details.get("method") == "lora"
 
     @property
     def outputs(self) -> list[Path]:
@@ -155,6 +167,8 @@ class Job:
             "started": self.started,
             "ended": self.ended,
             "stop_requested": self.stop_requested,
+            "keeps": self.keeps,
+            "discard_requested": self.discard_requested,
             "returncode": self.returncode,
             "wrote": self.wrote,
             "last": self.last,
@@ -387,19 +401,31 @@ class Jobs:
 
     # Stopping
 
-    async def stop(self, job_id: str) -> Job:
+    async def stop(self, job_id: str, discard: bool = False) -> Job:
         """Ask a job to stop: SIGINT, a second one after ``stop_grace``, SIGKILL
-        after ``kill_grace`` more. Returns at once; the outcome follows. Raises
-        ``KeyError`` for an unknown job."""
+        after ``kill_grace`` more. A job that keeps what it has (``Job.keeps``)
+        gets one SIGINT and finishes by itself, unless ``discard`` (or the
+        Studio is stopping), which is that escalation and may follow its
+        Stop. Returns at once; the outcome follows. Raises ``KeyError`` for
+        an unknown job."""
         job = self.jobs[job_id]
-        if job.state == "ended" or job.stop_requested:
+        discard = discard or self.closing or not job.keeps
+        if job.state == "ended" or job.discard_requested or (job.stop_requested and not discard):
             return job
+        first = not job.stop_requested
         job.stop_requested = True
-        job.stopped_by_user = not self.closing
+        job.discard_requested = discard
+        if first:
+            job.stopped_by_user = not self.closing
         self._save(job)
         self._changed(job)
-        if job.process is not None:
+        if job.process is None:
+            return job
+        if discard:
             asyncio.create_task(self._escalate(job), name=f"stop {job.id}")
+        else:
+            with suppress(ProcessLookupError):
+                os.killpg(job.process.pid, signal.SIGINT)  # its own session: the whole group
         return job
 
     async def _escalate(self, job: Job) -> None:

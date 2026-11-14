@@ -8,7 +8,7 @@ import { MenuButton, MenuHeader, MenuItem, MenuNote, MenuSeparator } from "../co
 import { openNewBatch } from "../batches/start.js";
 import { openDownload } from "../models/download.js";
 import { fitOn } from "../training/fit.js";
-import { NOT_THIS_MAC, clock, duration, onThisMac, plural } from "../format.js";
+import { NOT_THIS_MAC, clock, duration, fittedOn, onThisMac, plural } from "../format.js";
 import { SHORTCUTS, onKey } from "../keys.js";
 import { href, navigate, route } from "../router.js";
 import { Answers, shownBatch } from "../playground/answers.js";
@@ -151,7 +151,7 @@ function Target() {
         ${list.map(
           (item) => html`<${MenuItem} ticked=${item.name === current}
             right=${loaded.has(item.name) ? "Loaded" : item.memory?.over_budget ? "Over the budget" : item.family}
-            sub=${item.fitted ? `fitted on ${item.base}` : null}
+            sub=${item.fitted ? fittedOn(item) : null}
             onSelect=${() => chooseModel(item.name)}><span class="mono">${item.name}</span><//>`,
         )}
         ${list.length === 0 &&

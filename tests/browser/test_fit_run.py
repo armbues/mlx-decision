@@ -132,3 +132,107 @@ def test_a_stopped_fit_says_so(studio, page):
     # New Fit goes back to the form.
     page.locator(".run-btn").click()
     expect(page.locator(".fit-form")).to_be_visible()
+
+
+# A LoRA fit: its dev checks in the chart; Stop keeps its best check, Discard nothing.
+
+
+@pytest.fixture
+def adaptable(make_studio):
+    studio = make_studio(adaptable=True)  # the tiny d3: readout, and LoRA beside it
+    labels = ["tech"] * 30 + ["billing"] * 12 + ["sales"] * 18
+    lines = [
+        json.dumps({"state": f"ticket {i}", "questions": {"team": TEAM}, "labels": {"team": label}})
+        for i, label in enumerate(labels)
+    ]
+    (studio.workspace / "data" / "support.jsonl").write_text("\n".join(lines) + "\n")
+    return studio
+
+
+def start_lora(page, studio, name):
+    open_studio(page, studio, "training")
+    form = page.locator(".fit-form")
+    form.locator("#fit-data").select_option("support")
+    form.locator("#fit-base").select_option("tiny-d3")
+    form.locator("#fit-name").fill(name)
+    start = form.locator(".lora-panel").get_by_role("button", name="Start LoRA Fit")
+    expect(start).to_be_enabled()
+    start.click()
+    expect(page.locator(".centre h1")).to_have_text(f"Fit {name}")
+
+
+def test_a_lora_fit_shows_its_checks_and_stop_keeps_the_best(adaptable, page):
+    studio = adaptable
+    fake_jobs(studio.app, steps=400, every=0.04, fits=True)  # 200 steps an epoch: far from done
+    start_lora(page, studio, "support-lora")
+    expect(page.locator(".stepper li.now")).to_have_text("Train", timeout=10_000)
+    # The dev loss at each check, several an epoch, and the best so far.
+    dots = page.locator(".loss-chart .dev-dot.check")
+    expect(dots.nth(1)).to_be_visible(timeout=20_000)
+    expect(page.locator(".loss-sec .legend")).to_contain_text("dev loss, per check")
+    note = page.locator(".checks-note")
+    expect(note).to_contain_text(re.compile(r"Best so far: check \d+ of \d+, at step \d+"))
+    expect(page.locator(".loss-chart .kept")).to_have_count(0)  # named once it is done
+    expect(page.locator(".fit-log")).to_contain_text("train: dev check 1 at step 50")
+    shot(page, "fit-lora-running")
+
+    # Stop: the training ends, the fit finishes from its best check; Discard is offered.
+    banner = page.locator(".banner")
+    stop = banner.get_by_role("button", name="Stop")
+    expect(stop).to_have_attribute("title", re.compile("keeps its best check so far"))
+    stop.click()
+    expect(banner.locator(".stopping")).to_have_text("Stopping…")
+    expect(banner.get_by_role("button", name="Discard")).to_be_enabled()
+    side = page.locator(".sidebar .job").get_by_role("button", name="Discard Fit support-lora")
+    expect(side).to_be_enabled()
+    shot(page, "fit-lora-stopping")
+    expect(page.locator(".fit-log")).to_contain_text(
+        re.compile(r"train: stopped at step \d+: finishing from the dev check at step \d+")
+    )
+    report = page.locator(".report-table")
+    expect(report).to_be_visible(timeout=20_000)
+    expect(page.locator(".report-group .report-note").first).to_have_text(
+        re.compile(r"Kept the dev check at step \d+ \([\d.]+ of 2 epochs\); stopped at step \d+\.")
+    )
+    expect(note).to_contain_text(re.compile(r"Kept: check \d+ of \d+, at step \d+"))
+    expect(note).to_contain_text(re.compile(r"Stopped at step \d+\."))
+    expect(page.locator(".loss-chart .kept")).to_have_text("kept")
+    expect(page.locator(".stepper li.done")).to_have_count(6)
+    expect(page.locator(".banner")).to_have_count(0)
+    shot(page, "fit-lora-report")
+    assert (studio.workspace / "models" / "support-lora" / "training.json").exists()
+    job = next(iter(studio.app.state.jobs.jobs.values()))
+    assert job.outcome == "done" and job.stop_requested and not job.discard_requested
+
+
+def test_discard_after_stop_ends_a_lora_fit_with_nothing_written(adaptable, page):
+    studio = adaptable
+    fake_jobs(studio.app, steps=400, every=0.1, fits=True)  # scoring after it takes seconds
+    start_lora(page, studio, "support-drop")
+    expect(page.locator(".loss-chart .dev-dot.check").first).to_be_visible(timeout=30_000)
+    banner = page.locator(".banner")
+    banner.get_by_role("button", name="Stop").click()
+    expect(page.locator(".fit-log")).to_contain_text("train: stopped at step", timeout=10_000)
+    banner.get_by_role("button", name="Discard").click()
+    expect(page.locator(".run-outcome")).to_have_text(
+        "Stopped: nothing was written", timeout=10_000
+    )
+    expect(page.locator(".report-table")).to_have_count(0)
+    row = page.locator(".sidebar .fit-row").first
+    expect(row.locator(".count")).to_have_text("Stopped")
+    assert not (studio.workspace / "models" / "support-drop").exists()
+
+
+def test_a_lora_fit_stopped_before_its_first_check_says_why(adaptable, page):
+    studio = adaptable
+    fake_jobs(studio.app, steps=400, every=0.1, fits=True)  # the first check after 50 steps
+    start_lora(page, studio, "support-early")
+    expect(page.locator(".stepper li.now")).to_have_text("Train", timeout=10_000)
+    page.locator(".banner").get_by_role("button", name="Stop").click()
+    expect(page.locator(".run-outcome")).to_have_text(
+        "Stopped: nothing was written", timeout=10_000
+    )
+    expect(page.locator(".fit-log")).to_contain_text(
+        "train: stopped before the first dev check: nothing to keep"
+    )
+    assert not (studio.workspace / "models" / "support-early").exists()

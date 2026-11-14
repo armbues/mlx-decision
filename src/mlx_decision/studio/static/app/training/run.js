@@ -16,7 +16,7 @@ import { href } from "../router.js";
 import { fitById, opened, openFit } from "../store/fits.js";
 import { confirmDeleteRun } from "./delete.js";
 import { evalFitted } from "./evaluate.js";
-import { stopJob } from "../store/jobs.js";
+import { StopButton } from "../components/stop.js";
 import { dataFiles } from "../store/data.js";
 import { homeWord, models, tilde } from "../store/status.js";
 import { toast } from "../store/ui.js";
@@ -132,10 +132,14 @@ function EvalStepper({ events, job }) {
 
 const CHART = { width: 640, height: 180, left: 44, right: 16, top: 12, bottom: 26 };
 
-// The loss per step, and the dev loss per epoch at the step its epoch ended.
+// The loss per step, the dev loss per epoch at the step its epoch ended and, for
+// a LoRA fit, the dev loss at each of its checks (several an epoch) and where
+// a Stop ended its training.
 function lossSeries(events) {
   const steps = [];
   const epochs = [];
+  const checks = [];
+  let stopped = null;
   let lastStep = 0;
   for (const event of events) {
     if (!event || event.stage !== "train") continue;
@@ -144,19 +148,28 @@ function lossSeries(events) {
       lastStep = event.step;
     } else if (event.metrics?.epoch != null) {
       epochs.push({ ...event.metrics, step: lastStep });
+    } else if (event.metrics?.check != null) {
+      checks.push({ ...event.metrics, step: event.metrics.checked_step });
+    } else if (event.metrics?.stopped) {
+      stopped = event.metrics.stopped;
     }
   }
-  return { steps, epochs };
+  return { steps, epochs, checks, stopped };
 }
 
-// ``done``: the fit ended done, so the epoch with the lowest dev loss is the kept one.
+// ``done``: the fit ended done, so the epoch with the lowest dev loss is the kept
+// one (a LoRA fit: its last check that was the best so far).
 function LossChart({ events, done }) {
-  const { steps, epochs } = lossSeries(events);
+  const { steps, epochs, checks, stopped } = lossSeries(events);
   const [hover, setHover] = useState(null); // index into steps
   if (steps.length === 0) return null;
-  const kept = done && epochs.length ? epochs.reduce((best, row) => (row.dev_loss < best.dev_loss ? row : best)).epoch : null;
+  const byCheck = checks.length > 0;
+  const dots = byCheck ? checks : epochs.filter((row) => row.dev_loss != null);
+  const keptCheck = byCheck ? [...checks].reverse().find((row) => row.best) : null;
+  const kept = !byCheck && done && dots.length ? dots.reduce((best, row) => (row.dev_loss < best.dev_loss ? row : best)).epoch : null;
+  const isKept = (row) => (byCheck ? done && row === keptCheck : row.epoch === kept);
   const total = steps[steps.length - 1][0];
-  const values = [...steps.map(([, loss]) => loss), ...epochs.map((row) => row.dev_loss)].filter((v) => v != null);
+  const values = [...steps.map(([, loss]) => loss), ...dots.map((row) => row.dev_loss)].filter((v) => v != null);
   const low = Math.min(0, ...values);
   const high = Math.max(...values) * 1.05 || 1;
   const { width, height, left, right, top, bottom } = CHART;
@@ -171,14 +184,20 @@ function LossChart({ events, done }) {
     setHover(best);
   };
   const point = hover != null ? steps[hover] : null;
-  const epochAt = point ? epochs.find((row) => row.step >= point[0]) : null;
+  const dotAt = point ? dots.find((row) => row.step >= point[0]) : null;
+  const dotName = (row) => (byCheck ? `check ${row.check}` : `epoch ${row.epoch}`);
+  const checksText = keptCheck
+    ? `${done ? "Kept" : "Best so far"}: check ${keptCheck.check} of ${checks.length}, at step ${keptCheck.step.toLocaleString("en")} ` +
+      `(dev loss ${keptCheck.dev_loss})${stopped ? `. Stopped at step ${stopped.step.toLocaleString("en")}` : ""}.`
+    : "";
+  const devLabel = dots.length ? `, dev loss ${byCheck ? `at ${plural(dots.length, "check")}` : `after ${plural(dots.length, "epoch")}`}` : "";
   return html`
     <section class="gsec loss-sec"><div class="gsec-head"><h2>Loss</h2>
-        <span class="legend"><span class="key line"></span>training loss, per step<span class="key dot"></span>dev loss, per epoch</span></div>
+        <span class="legend"><span class="key line"></span>training loss, per step<span class="key dot"></span>dev loss, per ${byCheck ? "check" : "epoch"}</span></div>
       <div class="group loss-group">
         <div class="loss-chart">
           <svg viewBox=${`0 0 ${width} ${height}`} role="img"
-               aria-label=${`Training loss over ${total} steps${epochs.length ? `, dev loss after ${plural(epochs.length, "epoch")}` : ""}`}
+               aria-label=${`Training loss over ${total} steps${devLabel}`}
                onPointerMove=${onMove} onPointerLeave=${() => setHover(null)}>
             ${ticks(low, high).map(
               (value) => html`<g key=${value}><line class="grid" x1=${left} x2=${width - right} y1=${y(value)} y2=${y(value)} />
@@ -187,10 +206,10 @@ function LossChart({ events, done }) {
             <text class="tick" x=${left} y=${height - 8}>step 0</text>
             <text class="tick" x=${width - right} y=${height - 8} text-anchor="end">${total.toLocaleString("en")}</text>
             <polyline class="loss-line" points=${line} />
-            ${epochs.map(
-              (row) => html`<g key=${row.epoch}>
-                <circle class="dev-dot" cx=${x(row.step)} cy=${y(row.dev_loss)} r="4.5" />
-                ${row.epoch === kept && html`<text class="kept" x=${x(row.step)} y=${y(row.dev_loss) - 10} text-anchor="middle">kept</text>`}
+            ${dots.map(
+              (row) => html`<g key=${dotName(row)}>
+                <circle class=${`dev-dot${byCheck ? " check" : ""}`} cx=${x(row.step)} cy=${y(row.dev_loss)} r=${byCheck ? 3.5 : 4.5} />
+                ${isKept(row) && html`<text class="kept" x=${x(row.step)} y=${y(row.dev_loss) - 10} text-anchor="middle">kept</text>`}
               </g>`,
             )}
             ${point && html`<line class="cross" x1=${x(point[0])} x2=${x(point[0])} y1=${top} y2=${height - bottom} />
@@ -199,17 +218,18 @@ function LossChart({ events, done }) {
           ${point &&
           html`<div class="chart-tip" style=${`left:${((x(point[0]) / width) * 100).toFixed(1)}%`}>
             <div><b class="num">${point[1].toFixed(4)}</b><span><i class="key line"></i>loss at step ${point[0].toLocaleString("en")}</span></div>
-            ${epochAt && html`<div><b class="num">${epochAt.dev_loss.toFixed(4)}</b><span><i class="key dot"></i>dev loss, epoch ${epochAt.epoch}</span></div>`}
+            ${dotAt && html`<div><b class="num">${dotAt.dev_loss.toFixed(4)}</b><span><i class="key dot"></i>dev loss, ${dotName(dotAt)}</span></div>`}
           </div>`}
         </div>
+        ${byCheck && keptCheck && html`<p class="report-note checks-note">${checksText}</p>`}
         ${epochs.length > 0 &&
         html`<table class="epochs">
           <thead><tr><th>Epoch</th><th class="r">Loss</th><th class="r">Dev loss</th><th class="r">Took</th><th></th></tr></thead>
           <tbody>${epochs.map(
             (row) => html`<tr key=${row.epoch} class=${row.epoch === kept ? "kept" : ""}>
-              <td class="num">${row.epoch}</td><td class="r num">${row.loss}</td><td class="r num">${row.dev_loss}</td>
+              <td class="num">${row.epoch}</td><td class="r num">${row.loss}</td><td class="r num">${row.dev_loss ?? "–"}</td>
               <td class="r num">${row.seconds != null ? seconds(row.seconds) : ""}</td>
-              <td>${row.epoch === kept ? "kept" : row.stopped ? "stopped early: dev loss rose" : ""}</td></tr>`,
+              <td>${row.epoch === kept ? "kept" : row.stopped ? "stopped early: dev loss rose" : row.steps != null ? `ended after ${plural(row.steps, "step")}` : ""}</td></tr>`,
           )}</tbody>
         </table>`}
       </div>
@@ -255,6 +275,15 @@ function Log({ events, job }) {
 }
 
 // ---------- the report ----------
+
+// Which dev check a LoRA fit kept and what ended its training early, as the CLI says it.
+function keptText(training, epochs) {
+  const kept = training.kept;
+  let text = `Kept the dev check at step ${kept.step.toLocaleString("en")} (${kept.epochs}${epochs ? ` of ${epochs}` : ""} epochs)`;
+  if (training.stopped) text += `; stopped at step ${training.stopped.step.toLocaleString("en")}`;
+  else if (training.stopped_early) text += "; stopped early: two checks in a row were worse than the best";
+  return `${text}.`;
+}
 
 const fittedBase = (name) => (models.value ?? []).find((model) => model.name === name)?.base ?? null;
 
@@ -390,6 +419,7 @@ function Report({ job }) {
         ${report.sources && html`<${FitSources} sources=${report.sources} />`}
         ${training.best_epoch != null &&
         html`<p class="report-note">Kept epoch ${training.best_epoch} of ${training.epochs?.length ?? "?"}${training.stopped_early ? " (stopped early: dev loss rose)" : ""}.</p>`}
+        ${training.kept && html`<p class="report-note">${keptText(training, report.options?.epochs)}</p>`}
         ${calibrationNote(report.calibration)}
         ${(report.warnings ?? []).map((warning) => html`<p class="warn-text">${warning}</p>`)}
       </div>
@@ -519,7 +549,7 @@ export function FitView({ id }) {
     <div class="pane-head">
       <div><h1>${job.title}</h1><p>${sub}</p></div>
       ${running && job.state === "waiting" &&
-      html`<div class="actions"><button class="btn" disabled=${job.stop_requested} onClick=${() => stopJob(job.id)}>${job.stop_requested ? "Stopping…" : "Stop"}</button></div>`}
+      html`<div class="actions"><${StopButton} job=${job} /></div>`}
     </div>
     <div class="group fit-progress">
       ${evaluation ? html`<${EvalStepper} events=${events} job=${job} />` : html`<${Stepper} events=${events} job=${job} />`}

@@ -49,7 +49,12 @@ DESCRIPTIONS = {
     "calibrate": "Only makes the confidence match how often it is right; the answers stay "
     "the same.",
     "lora": "Trains small adapters inside the model with its answer rows, where the methods "
-    "above leave the model as it is. Takes minutes, not seconds.",
+    "above leave the model as it is. Takes minutes on a small model, hours on a large one; "
+    "Stop keeps the best check so far.",
+    # Clef answers from its decision head, which trains with the adapters.
+    "lora-clef": "Trains small adapters inside the model together with its decision head, "
+    "where the methods above leave the model as it is. Takes minutes on a small model, hours "
+    "on a large one; Stop keeps the best check so far.",
 }
 
 
@@ -196,7 +201,7 @@ def describe(prepared, limit: int) -> dict[str, Any]:
         if method == "lora":  # offered beside the form's methods, not as one
             lora = {
                 "kinds": kinds,
-                "description": DESCRIPTIONS["lora"],
+                "description": DESCRIPTIONS["lora-clef" if family == "clef" else "lora"],
                 "epochs": kinds_plan.EPOCHS["lora"],
                 "learning_rate": lora_defaults.LEARNING_RATE,
                 "rank": lora_defaults.RANK,

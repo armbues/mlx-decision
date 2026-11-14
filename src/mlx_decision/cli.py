@@ -5,7 +5,7 @@ import json
 import os
 import re
 import sys
-from contextlib import nullcontext, suppress
+from contextlib import ExitStack, nullcontext, suppress
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
@@ -1567,7 +1567,8 @@ def convert(
         typer.Option(
             "--model",
             "-m",
-            help="Model folder, Hugging Face repo id, or a model's name in models_dir.",
+            help="Model folder, Hugging Face repo id, or a model's name in models_dir; or a "
+            "model fitted with lora, to export it.",
         ),
     ],
     output: Annotated[
@@ -1619,7 +1620,10 @@ def convert(
 ) -> None:
     """Write an MLX copy of a model, optionally quantized.
 
-    Ctrl-C stops at the next tensor and writes nothing.
+    A model fitted with lora is exported: its adapters are fused into a
+    copy of its base's weights, and the output folder carries those weights
+    with the fit, so it answers without the base. Ctrl-C stops at the next
+    tensor and writes nothing.
     """
     from .convert import convert as convert_model
     from .convert import default_output, partial_folder
@@ -1954,8 +1958,9 @@ def training_fit(
             "--method",
             help="auto (the family's own kind, then calibrate; the default), calibrate (every "
             "family), head (Clef), readout (pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, "
-            "d1), finetune (Laya, Julia) or lora (d3, GLiDE, d1 LFM3: adapts the network itself; "
-            "minutes where readout takes seconds).",
+            "d1), finetune (Laya, Julia) or lora (Clef, pplx, d3, GLiDE, Base Labs, "
+            "H2O-Lightning, d1 LFM3, d1: adapts the network itself, with Clef's head; minutes "
+            "on a small model and hours on a large one, where readout takes seconds).",
         ),
     ] = None,
     validation: Annotated[
@@ -1979,8 +1984,8 @@ def training_fit(
         int | None,
         typer.Option(
             min=1,
-            help="Epochs of the head, finetune and lora kinds; the best is kept. Default: 3 "
-            "(lora: 2).",
+            help="Epochs of the head, finetune and lora kinds; the best is kept (lora: the "
+            "best of its dev checks, four an epoch). Default: 3 (lora: 2).",
         ),
     ] = None,
     learning_rate: Annotated[
@@ -2007,7 +2012,8 @@ def training_fit(
         typer.Option(
             "--no-early-stop",
             help="Train every epoch, even after one is worse on the dev part than the best "
-            "before it (by default that ends the training). The best epoch is kept either way.",
+            "before it (lora: after two dev checks in a row worse than the best); by default "
+            "that ends the training. The best epoch (lora: dev check) is kept either way.",
         ),
     ] = False,
     calibration: Annotated[
@@ -2042,10 +2048,11 @@ def training_fit(
     The holdout (or --validation) only scores the report; the rest is the
     training part. In a terminal, what the flags leave open is asked in
     menus (the kind with its peak memory, the holdout, epochs, the output). Ctrl-C
-    stops at the next step and writes nothing.
+    stops at the next step and writes nothing; a lora fit that has checked
+    its dev loss keeps its best check and finishes (Ctrl-C again discards it).
     """
     from .training import Cancelled, fit
-    from .training.console import Progress, format_fit, interrupt_cancels
+    from .training.console import Progress, format_fit, interrupt_cancels, interrupt_stops
     from .training.fitting import leftovers
     from .training.wizard import Cancelled as MenusLeft
     from .training.wizard import FitPlan, ask_fit
@@ -2085,10 +2092,13 @@ def training_fit(
         plan.with_defaults(default_output)
     progress = Progress(sys.stderr, sys.stderr.isatty(), plan=not asked)
     on_event = echo_event if events else progress
-    with (
-        interrupt_cancels(sys.stderr) as stop,
-        watched(events, stop, leftovers(plan.output)),
-    ):
+    with ExitStack() as stack:
+        if plan.method == "lora":  # the first Ctrl-C keeps its best dev check
+            stop, cancel = stack.enter_context(interrupt_stops(sys.stderr))
+        else:
+            stop, cancel = None, stack.enter_context(interrupt_cancels(sys.stderr))
+        # A run whose parent is gone keeps nothing.
+        stack.enter_context(watched(events, cancel, leftovers(plan.output)))
         try:
             result = fit(
                 plan.model,
@@ -2105,7 +2115,8 @@ def training_fit(
                 learning_rate=plan.learning_rate,
                 rank=plan.rank,
                 on_event=on_event,
-                cancel=stop,
+                cancel=cancel,
+                stop=stop,
                 overwrite=plan.overwrite,
                 **plan.load_options,
             )

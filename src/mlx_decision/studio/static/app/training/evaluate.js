@@ -9,7 +9,7 @@ import { html } from "htm/preact";
 import { splitOption } from "../datasets/splits.js";
 import { LabelLine } from "../datasets/summary.js";
 import { api } from "../api.js";
-import { plural } from "../format.js";
+import { fittedOn, plural } from "../format.js";
 import { href, navigate } from "../router.js";
 import { dataFiles, datasetOf, splitFor } from "../store/data.js";
 import { gpuJob } from "../store/jobs.js";
@@ -157,7 +157,7 @@ export async function startEval() {
   }
 }
 
-const label = (model) => `${model.name}${model.fitted ? ` (fitted on ${model.base})` : ""}`;
+const label = (model) => `${model.name}${model.fitted ? ` (${fittedOn(model)})` : ""}`;
 
 function gpuNote() {
   const loaded = [...loadedNames.value];

@@ -99,6 +99,7 @@ def load(
     max_input_tokens: int | None = None,
     vision: bool = False,
     max_image_pixels: int | None = None,
+    fit_weights: Path | None = None,
 ) -> LetterBackend:
     """Load pplx-decider from a release folder or a converted copy.
 
@@ -109,9 +110,14 @@ def load(
     question that does not fit alone is refused; images up to the release's
     ``max_pixels`` (1.6 MP), ``max_image_pixels`` lowers it. Input is never
     cut. ``vision=True`` loads the vision tower now, not with the first image.
+    ``fit_weights`` is a LoRA fit's ``fit.safetensors``: its adapters are
+    fused into the backbone's weights (applied unfused when they are
+    quantized).
     """
     if not is_joint(path):
-        return load_letter(path, PRESET, max_input_tokens, vision, max_image_pixels)
+        return load_letter(
+            path, PRESET, max_input_tokens, vision, max_image_pixels, fit_weights=fit_weights
+        )
     for name in JOINT_FILES:
         if not (path / name).exists():
             raise FileNotFoundError(f"{path}: {name} is missing")
@@ -126,5 +132,6 @@ def load(
         backend=JointBackend,
         formats=JOINT_FORMATS,
         required=JOINT_FILES,
+        fit_weights=fit_weights,
         escapes=escaped_tokens(path),
     )

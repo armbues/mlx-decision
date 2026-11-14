@@ -1,9 +1,10 @@
 """What the Qwen3.5-based families (Clef, pplx, d3, GLiDE, Base Labs, H2O) share.
 
-Images and precision."""
+Images, precision and what a LoRA fit needs of the backbone."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import mlx.core as mx
 from mlx.utils import tree_flatten
@@ -114,6 +115,49 @@ def prepare_images(values, path, max_pixels: int | None):
     for index, image in opened:
         count_image_tokens(image, index, config)
     return [prepare(image, index, config) for index, image in opened]
+
+
+# LoRA training (``backend.Adaptable``)
+
+
+def decoder_layer(backbone) -> type:
+    """The class of the backbone's decoder layers (what a fit checkpoints)."""
+    return type(backbone.language_model.layers[0])
+
+
+def adapter_targets(backbone) -> list[tuple[str, Any, tuple[str, ...]]]:
+    """The MLP projections of every decoder layer, as ``adapters.adapt`` takes them."""
+    return [
+        (f"layers.{index}.mlp", layer.mlp, ("gate_proj", "up_proj", "down_proj"))
+        for index, layer in enumerate(backbone.language_model.layers)
+    ]
+
+
+def load_fit_adapters(backbone, fit_weights: Path) -> None:
+    """A LoRA fit's adapters (its ``fit.safetensors``) fused into the backbone's
+    weights, or applied unfused when they are quantized."""
+    from ..adapters import load_adapters
+
+    load_adapters(adapter_targets(backbone), fit_weights)
+    mx.eval(backbone.parameters())
+
+
+def text_hidden(backbone, rows: list[list[int]], first_block: list[int] | None = None) -> mx.array:
+    """The final hidden states of text sequences run as one right-padded batch
+    (``[rows, widest, width]``, not evaluated). Non-causal, the full-attention
+    layers are masked past each row's end; causal, the padding after a row's
+    end changes nothing before it. ``first_block`` (non-causal) holds each
+    row's tokens that see only each other (Base Labs' state block)."""
+    lengths = [len(row) for row in rows]
+    widest = max(lengths)
+    ids = mx.array([row + [0] * (widest - len(row)) for row in rows])
+    if backbone.language_model.model.causal:
+        return backbone(ids)
+    return backbone(
+        ids,
+        lengths=mx.array(lengths) if min(lengths) < widest else None,
+        first_block=mx.array(first_block) if first_block is not None else None,
+    )
 
 
 def precision(path: Path, backbone) -> str:

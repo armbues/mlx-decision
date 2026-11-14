@@ -40,7 +40,7 @@ MAIN_KIND = {
 }
 # The families a ``lora`` fit adapts (offered beside their main kind, never
 # ``auto``'s pick: it takes minutes where the readout takes seconds).
-LORA_FAMILIES = ("d3", "glide", "d1lfm3")
+LORA_FAMILIES = ("clef", "pplx", "d3", "glide", "baselabs", "h2o", "d1lfm3", "d1")
 # The kinds that train in epochs, and their default number of epochs.
 EPOCHS = {"head": 3, "finetune": 3, "lora": 2}
 # What each kind does, as the summary before a fit and the menus say it.
@@ -49,8 +49,21 @@ DOES = {
     "head": "trains the decision head on the model's stored states",
     "finetune": "trains the model's own weights",
     "calibrate": "fits the confidence only; the answers stay",
-    "lora": "adapts the network itself: minutes",
+    "lora": "adapts the network itself: minutes on a small model, hours on a large one",
 }
+# Clef's lora: the adapters and its joint head train together.
+DOES_CLEF_LORA = (
+    "adapts the network itself and trains the head with it: minutes on a small model, "
+    "hours on a large one"
+)
+
+
+def does(kind: str, family: str | None = None) -> str | None:
+    """What ``kind`` does, as the summary before a fit says it for ``family``."""
+    if kind == "lora" and family == "clef":
+        return DOES_CLEF_LORA
+    return DOES.get(kind)
+
 
 CHARS_PER_TOKEN = 4
 # Tokens an image is guessed at where its model's processor is not read: about
@@ -170,9 +183,11 @@ CLEF_PROMPT_TOKENS = 130
 STATE_BYTES = 2
 
 
-# The lora fit (d3, GLiDE, d1 LFM3; measured on d3-edge and d1-2B, 125 to
-# 3,300 tokens): 24 bytes per trained parameter (float32 weights, gradients and
-# their sum over a step, two moments, the kept epoch's copy); a checkpointed
+# The lora fit (Clef, pplx, d3, GLiDE, Base Labs, H2O, d1 LFM3, d1; measured on
+# d3-edge and d1-2B, 125 to 3,300 tokens): 24 bytes per trained parameter
+# (float32 weights, gradients and their sum over a step, two moments, the kept
+# epoch's copy; Clef's head, which trains with the adapters, the same); a
+# checkpointed
 # step's peak, LORA_STEP_BYTES plus LORA_TOKEN_BYTES per token, hidden unit
 # and layer run of the longest pass (a midloop's repeats count; d3-edge 19.5,
 # d1-2B 17.8; the step's own
@@ -215,25 +230,44 @@ def lora_parameters(path: Path, rank: int = LORA_RANK) -> int:
 
 
 def lora_image_tokens(family: str, path: Path, options: dict) -> Callable[[Any], int]:
-    """An image's tokens in a d3 or d1 LFM3 prompt, from its header and the
-    release's processor settings (``max_image_pixels`` as the loader takes it);
-    ``IMAGE_TOKENS`` for one that does not open, and for a family that takes
-    no images (GLiDE: the fit refuses them)."""
+    """An image's tokens in a Clef, pplx, d3, Base Labs, H2O or d1 LFM3 prompt, from
+    its header and the release's processor settings (``max_image_pixels`` as the loader
+    takes it); ``IMAGE_TOKENS`` for one that does not open, and for a family
+    that takes no images (GLiDE, d1: the fit refuses them)."""
     from dataclasses import replace
 
     from ..backbones.qwen3_5.preprocess import ImageConfig, image_tokens
     from ..images import open_image
 
-    if family == "d3":
-        from ..models.d3.model import MAX_IMAGE_PIXELS, MIN_IMAGE_PIXELS
+    def size(width: int, height: int) -> tuple[int, int]:
+        return width, height
 
-        top = min(options.get("max_image_pixels") or MAX_IMAGE_PIXELS, MAX_IMAGE_PIXELS)
+    if family == "clef":
+        return clef_image_tokens(path, options)
+    if family in ("pplx", "d3"):
+        if family == "d3":
+            from ..models.d3.model import PRESET as preset
+        else:
+            from ..models.pplx.model import PRESET, is_joint, joint_preset
+
+            preset = joint_preset(path) if is_joint(path) else PRESET
+        limit = preset.max_image_pixels
+        top = min(options.get("max_image_pixels") or limit, limit)
         config = replace(
-            ImageConfig.from_folder(path), min_pixels=min(MIN_IMAGE_PIXELS, top), max_pixels=top
+            ImageConfig.from_folder(path),
+            min_pixels=min(preset.min_image_pixels, top),
+            max_pixels=top,
         )
+    elif family == "baselabs":
+        from ..models.qwen import image_config
 
-        def size(width: int, height: int) -> tuple[int, int]:
-            return width, height
+        config = image_config(path, options.get("max_image_pixels"))
+    elif family == "h2o":
+        from ..models.h2o.model import ServeConfig
+        from ..models.qwen import image_config
+
+        image = ServeConfig.read(path).image
+        config = image_config(path, (image.max_pixels or None) if image else None)
     elif family == "d1lfm3":
         from ..models.d1lfm3.config import settings
         from ..models.d1lfm3.prompt import picture_size
@@ -264,12 +298,15 @@ def lora_tokens(examples: list[Example], path: Path, options: dict) -> tuple[int
 
     longest = kept = 0
     count = None
+    family = detect_family(path).name
+    # Clef's prompt adds its own tokens to every request.
+    prompt = CLEF_PROMPT_TOKENS if family == "clef" else 0
     for example in examples:
         _, images = _without_images(example.request)
         if images and count is None:
-            count = lora_image_tokens(detect_family(path).name, path, options)
+            count = lora_image_tokens(family, path, options)
         pictures = sum(count(image) for image in images) if images else 0
-        longest = max(longest, request_tokens(example, lambda _: 0) + pictures)
+        longest = max(longest, request_tokens(example, lambda _: 0) + prompt + pictures)
         kept += pictures
     return longest, kept
 
@@ -350,7 +387,10 @@ def kind_bytes(
         hidden, _, _ = lora_sizes(path)
         step = LORA_STEP_BYTES + LORA_TOKEN_BYTES * tokens * hidden * pass_layers(path)
         features = kept * hidden * FEATURE_BYTES
-        return lora_parameters(path) * LORA_PARAMETER_BYTES + step + features
+        trained = lora_parameters(path) * LORA_PARAMETER_BYTES
+        if (path / "joint_head.safetensors").exists():  # Clef: the head trains too
+            trained += head_parameters(path)[0] * HEAD_PARAMETER_BYTES
+        return trained + step + features
     if kind != "finetune":
         return 0  # calibrate keeps a few numbers per example
     size = sizes(path)

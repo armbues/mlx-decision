@@ -18,7 +18,9 @@
 # the config's ``layer_types``, when given, sets which layers are full
 # attention (pruned models break the every-fourth-layer pattern); in
 # training mode the Gated DeltaNet layers run MLX's differentiable chunked
-# rule (``gated_delta_training``) instead of the per-token ops; a midloop
+# rule (``gated_delta_training``) instead of the per-token ops; a first
+# block per row in one non-causal pass (what a pass and its continuation
+# from a cache compute, without the cache); a midloop
 # (blocks of layers run again in the same pass, each run a damped Euler
 # step).
 
@@ -264,6 +266,7 @@ class Qwen3_5TextModel(nn.Module):
         position_ids: Optional[mx.array] = None,
         cache: Optional[Any] = None,
         lengths: Optional[mx.array] = None,
+        first_block: Optional[mx.array] = None,
     ) -> mx.array:
         """Final hidden states (after the last norm) for token ids ``[B, L]``.
 
@@ -279,7 +282,11 @@ class Qwen3_5TextModel(nn.Module):
         see it. ``lengths`` (``[B]``, non-causal only) holds each row's real
         tokens; the rest of a row is padding, which no token attends to (the
         Gated DeltaNet layers are causal, so padding after a row's last token
-        leaves its state alone).
+        leaves its state alone). ``first_block`` (``[B]``, non-causal, without
+        cached tokens) makes each row two blocks in one pass: its first
+        ``first_block`` tokens see only each other, the rest sees the whole
+        row, which is what a pass over the first block and a continuation
+        from its cache compute.
 
         With a midloop, each block's input ``x0`` is updated ``passes`` times,
         ``x = x + (G(x) - x) / passes`` in float32 and cast back, ``G`` being the
@@ -301,14 +308,22 @@ class Qwen3_5TextModel(nn.Module):
             cache = [None] * len(self.layers)
         mask = None
         if self.causal:
-            if lengths is not None:
-                raise ValueError("padded rows need the non-causal mode")
+            if lengths is not None or first_block is not None:
+                raise ValueError("padded rows and first blocks need the non-causal mode")
             mask = create_attention_mask(hidden_states, cache[self.fa_idx])
-        elif lengths is not None:
+        elif lengths is not None or first_block is not None:
             first = cache[self.fa_idx]
             offset = 0 if first is None else first.offset
             keys = mx.arange(offset + hidden_states.shape[1])
-            mask = (keys[None] < offset + lengths[:, None])[:, None, None, :]
+            if lengths is not None:
+                mask = (keys[None] < offset + lengths[:, None])[:, None, None, :]
+            if first_block is not None:
+                if offset:
+                    raise ValueError("a first block needs a pass without cached tokens")
+                inside = keys[None] < first_block[:, None]
+                # [B, 1, queries, keys]: a key of the first block, or a query after it.
+                seen = (inside[:, None, :] | ~inside[:, :, None])[:, None]
+                mask = seen if mask is None else seen & mask
         block_input = None
         for index, (layer, c) in enumerate(zip(self.layers, cache)):
             if index in starts:
@@ -359,8 +374,11 @@ class TextModel(nn.Module):
         position_ids: Optional[mx.array] = None,
         cache: Optional[Any] = None,
         lengths: Optional[mx.array] = None,
+        first_block: Optional[mx.array] = None,
     ) -> mx.array:
-        return self.model(inputs, input_embeddings, position_ids, cache, lengths)
+        return self.model(
+            inputs, input_embeddings, position_ids, cache, lengths, first_block
+        )
 
     @property
     def layers(self):
@@ -452,8 +470,11 @@ class Model(nn.Module):
         position_ids: Optional[mx.array] = None,
         cache: Optional[Any] = None,
         lengths: Optional[mx.array] = None,
+        first_block: Optional[mx.array] = None,
     ) -> mx.array:
-        return self.language_model(inputs, input_embeddings, position_ids, cache, lengths)
+        return self.language_model(
+            inputs, input_embeddings, position_ids, cache, lengths, first_block
+        )
 
     def make_cache(self):
         return self.language_model.make_cache()

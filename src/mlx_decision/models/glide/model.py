@@ -63,13 +63,6 @@ def load(
     they are quantized).
     """
     loop = midloop(path)
-    backend = load_letter(path, PRESET, max_input_tokens)
+    backend = load_letter(path, PRESET, max_input_tokens, fit_weights=fit_weights)
     backend.backbone.language_model.model.midloop = loop
-    if fit_weights is not None:
-        import mlx.core as mx
-
-        from ...adapters import load_adapters
-
-        load_adapters(backend.adapter_targets(), fit_weights)
-        mx.eval(backend.backbone.parameters())
     return backend

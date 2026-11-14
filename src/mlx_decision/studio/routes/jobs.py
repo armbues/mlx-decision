@@ -669,11 +669,18 @@ def jobs_router(
         return {"job": job_id, "model": deleted}
 
     @router.post("/{job_id}/stop")
-    async def stop(job_id: str):
+    async def stop(job_id: str, request: Request):
         """``{job}``: Stop pressed. It answers at once; the outcome follows on
-        the stream. A job that has ended stays as it is."""
+        the stream. A job that has ended stays as it is. A LoRA fit (the
+        job's ``keeps``) ends its training and finishes from its best dev
+        check; the body ``{"discard": true}`` stops it with nothing written,
+        also after a Stop."""
+        discard = False
+        if await request.body():
+            body = await json_body(request, max_body_bytes)
+            discard = bool(field(body, "discard", bool, required=False))
         if job_id in jobs.jobs:
-            return {"job": (await jobs.stop(job_id)).summary()}
+            return {"job": (await jobs.stop(job_id, discard)).summary()}
         try:
             return {"job": jobs.get(job_id)}  # one from an earlier run: it has ended
         except (KeyError, WorkspaceError):

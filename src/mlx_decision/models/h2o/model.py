@@ -25,20 +25,25 @@ import mlx.core as mx
 from ...backbones.qwen3_5.cache import fork_cache
 from ...backbones.qwen3_5.load import has_vision_weights, load_text_model
 from ...backbones.qwen3_5.tokenizer import QWEN2_PRETOKENIZE_REGEX, load_tokenizer
-from ...backend import BackendOutput, Capabilities
+from ...backend import BackendOutput, Capabilities, TrainingPass
 from ...errors import DecisionError
 from ...types import Noul, Request
 from ..prefix import DEFAULT_PREFIX_CACHE_GB, PrefixCache, prefix_key
 from ..qwen import (
     IMAGE_PAD,
+    adapter_targets,
     count_image_tokens,
+    decoder_layer,
     image_config,
     image_features,
     image_inputs,
     image_pixel_limit,
+    load_fit_adapters,
     open_images,
+    place_images,
     precision,
     prepare,
+    text_hidden,
 )
 from ..readout import Features, Readout, pick, read_out, singletons
 from .fit import Fit, fit_records
@@ -565,6 +570,65 @@ class H2OBackend:
         mx.eval(last)
         return last
 
+    # LoRA training (``backend.Adaptable``)
+
+    @property
+    def decoder_layer(self) -> type:
+        return decoder_layer(self.backbone)
+
+    def network(self):
+        return self.backbone
+
+    def adapter_targets(self):
+        """The MLP projections of every decoder layer."""
+        return adapter_targets(self.backbone)
+
+    def training_passes(self, request: Request) -> list[TrainingPass]:
+        """One pass per question, its whole prompt in the backend's reading; the
+        images' vision features computed now (and evaluated), shared by the
+        request's passes. One-way, serving computes the prompts' shared prefix
+        once and continues from it: the same states, since nothing before a
+        token depends on what follows it."""
+        opened, images = self.open_images(request)
+        encoded, cut = self.encode(request, images.tokens)
+        frozen = None
+        if opened:
+            config = self.image_config()
+            images.prepared = [prepare(image, index, config) for index, image in opened]
+            features = image_features(self.load_vision(), images.prepared)
+            mx.eval(features)
+            frozen = (features, [image.grid for image in images.prepared])
+        return [
+            TrainingPass(
+                q.input_ids,
+                {q.question_id: self.question_features(q, None, frozen is not None, cut)},
+                frozen,
+                images=frozen is not None,
+                truncated=cut,
+            )
+            for q in encoded
+        ]
+
+    def pass_hidden(self, passes: list[TrainingPass]) -> list[mx.array]:
+        """Each pass's hidden state at its last token (``[1, width]``, float32): a
+        pass with images alone, text passes as one right-padded batch (two-way,
+        the full-attention layers masked past each row's end)."""
+        if any(p.images for p in passes):
+            if len(passes) != 1:
+                raise ValueError("a pass with images runs alone")
+            (single,) = passes
+            features, grids = single.frozen
+            merge = self.load_vision().args.spatial_merge_size
+            embeddings, positions = place_images(
+                self.backbone, self.tokenizer, single.tokens, features, grids, merge
+            )
+            hidden = self.backbone(mx.array(single.tokens)[None], embeddings[None], positions)
+            return [hidden[0, -1:].astype(mx.float32)]
+        hidden = text_hidden(self.backbone, [p.tokens for p in passes])
+        return [
+            hidden[row, p.length - 1 : p.length].astype(mx.float32) for row, p in enumerate(passes)
+        ]
+
     def probabilities(
         self,
         input_ids: list[int],
@@ -664,6 +728,7 @@ def load(
     prefix_cache_gb: float = DEFAULT_PREFIX_CACHE_GB,
     vision: bool = False,
     reading: str | None = None,
+    fit_weights: Path | None = None,
 ) -> H2OBackend:
     """Load H2O-Lightning from a release folder or a converted copy.
 
@@ -691,6 +756,9 @@ def load(
     ``"one-way"``, causal as v1.2.3, with the shared and kept prefix. Each
     mode has the serve config's own temperatures and floor. A release
     without a ``two_way`` block reads one-way only.
+    ``fit_weights`` is a LoRA fit's ``fit.safetensors``: its adapters are
+    fused into the backbone's weights (applied unfused when they are
+    quantized).
     """
     if prefix_cache_gb < 0:
         raise ValueError("prefix_cache_gb must be 0 (off) or more")
@@ -709,6 +777,8 @@ def load(
     if not backbone.language_model.args.tie_word_embeddings:
         raise ValueError(f"{path}: the label readout needs tied embeddings")
     tokenizer = training_tokenizer(path)
+    if fit_weights is not None:
+        load_fit_adapters(backbone, fit_weights)
     backend = H2OBackend(
         path.resolve().name,
         backbone,

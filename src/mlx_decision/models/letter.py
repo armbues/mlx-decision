@@ -25,13 +25,17 @@ from ..errors import DecisionError
 from ..types import Request
 from .qwen import (
     IMAGE_PAD,
+    adapter_targets,
     count_image_tokens,
+    decoder_layer,
     image_config,
     image_features,
+    load_fit_adapters,
     open_images,
     place_images,
     precision,
     prepare,
+    text_hidden,
 )
 from .readout import Features, Readout, pick, read_out, singletons
 
@@ -257,21 +261,28 @@ class LetterBackend:
 
     @property
     def decoder_layer(self) -> type:
-        return type(self.backbone.language_model.layers[0])
+        return decoder_layer(self.backbone)
 
     def network(self):
         return self.backbone
 
     def adapter_targets(self) -> list[tuple[str, Any, tuple[str, ...]]]:
         """The MLP projections of every decoder layer."""
-        return [
-            (f"layers.{index}.mlp", layer.mlp, ("gate_proj", "up_proj", "down_proj"))
-            for index, layer in enumerate(self.backbone.language_model.layers)
-        ]
+        return adapter_targets(self.backbone)
+
+    def sequence_questions(self, sequence) -> list[tuple[str, list[str]]]:
+        """The questions one encoded sequence answers, in the order of their
+        answer slots, each with its option ids."""
+        return [(sequence.question_id, sequence.option_ids)]
+
+    def answer_slots(self, input_ids: list[int]) -> list[int]:
+        """Where a sequence's answers are read, one position per question: its
+        last token."""
+        return [len(input_ids) - 1]
 
     def training_passes(self, request: Request) -> list[TrainingPass]:
-        """One pass per question; the images' vision features computed now (and
-        evaluated), shared by the request's passes."""
+        """One pass per sequence (a question each); the images' vision features
+        computed now (and evaluated), shared by the request's passes."""
         encoded, images, features = self.prepared(request)
         frozen = None
         if features is not None:
@@ -279,33 +290,31 @@ class LetterBackend:
             frozen = (features, [image.grid for image in images])
         return [
             TrainingPass(
-                q.input_ids,
-                {q.question_id: self.question_features(q.option_ids, None)},
+                sequence.input_ids,
+                {
+                    question_id: self.question_features(option_ids, None)
+                    for question_id, option_ids in self.sequence_questions(sequence)
+                },
                 frozen,
                 images=frozen is not None,
             )
-            for q in encoded
+            for sequence in encoded
         ]
 
     def pass_hidden(self, passes: list[TrainingPass]) -> list[mx.array]:
-        """Each pass's hidden state at its last token (``[1, width]``, float32): a
-        pass with images alone, text passes as one right-padded batch (the
-        full-attention layers masked past each row's end when non-causal)."""
+        """Each pass's hidden states at its answer slots (``[questions, width]``,
+        float32): a pass with images alone, text passes as one right-padded
+        batch (the full-attention layers masked past each row's end when
+        non-causal)."""
+        slots = [mx.array(self.answer_slots(p.tokens)) for p in passes]
         if any(p.images for p in passes):
             if len(passes) != 1:
                 raise ValueError("a pass with images runs alone")
             (single,) = passes
             hidden = self._with_images(single.tokens, *single.frozen)
-            return [hidden[-1:].astype(mx.float32)]
-        if len(passes) == 1:
-            return [self.backbone(mx.array(passes[0].tokens)[None])[0, -1:].astype(mx.float32)]
-        lengths = [p.length for p in passes]
-        widest = max(lengths)
-        ids = mx.array([p.tokens + [0] * (widest - p.length) for p in passes])
-        causal = self.backbone.language_model.model.causal
-        hidden = self.backbone(ids) if causal else self.backbone(ids, lengths=mx.array(lengths))
-        last = hidden[mx.arange(len(passes)), mx.array(lengths) - 1].astype(mx.float32)
-        return [last[i : i + 1] for i in range(len(passes))]
+            return [hidden[slots[0]].astype(mx.float32)]
+        hidden = text_hidden(self.backbone, [p.tokens for p in passes])
+        return [hidden[row][at].astype(mx.float32) for row, at in enumerate(slots)]
 
     def probabilities(
         self, input_ids: list[int], count: int, images=(), features=None
@@ -398,6 +407,7 @@ def load(
     backend: type[LetterBackend] = LetterBackend,
     formats=(1,),
     required: tuple[str, ...] = (),
+    fit_weights: Path | None = None,
     **extra,
 ) -> LetterBackend:
     """Load a letter-readout model from a release folder or a converted copy.
@@ -408,6 +418,9 @@ def load(
     ``max_image_pixels`` lowers the preset's image maximum. ``backend`` is
     the class to make, given ``extra`` as keywords; ``formats`` the
     decision config formats it reads; ``required`` more files it needs.
+    ``fit_weights`` is a LoRA fit's ``fit.safetensors``: its adapters are
+    fused into the backbone's weights (applied unfused when they are
+    quantized).
     """
     _check_input_limit(preset, max_input_tokens)
     # Checked before the backbone, which takes a while to load.
@@ -439,6 +452,8 @@ def load(
         **extra,
     )
     backend.precision = precision(path, backbone)
+    if fit_weights is not None:
+        load_fit_adapters(backbone, fit_weights)
     if vision:
         if not backend.capabilities.supports_images:
             raise ValueError(f"{path} has no vision weights")

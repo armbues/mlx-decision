@@ -1,9 +1,13 @@
-"""The LoRA fit's training path on the tiny d3, GLiDE (9B shape, with its midloop)
-and d1 LFM3 models: an all-zero
-adapter answers as the base does, and the gradients through the served
-passes (DeltaNet's chunked rule, checkpointing) match finite differences."""
+"""The LoRA fit's training path on the tiny Clef (the joint head in the readout's
+place), pplx (v1.1's requests and the joint
+requests in both releases' shapes), d3, GLiDE (9B shape, with its midloop),
+Base Labs (its three shapes), H2O-Lightning (v1.2.3's shape, v1.4's in both
+readings), d1 LFM3 and d1 models:
+an all-zero adapter answers as the base does, and the gradients through the
+served passes (DeltaNet's chunked rule, checkpointing) match finite
+differences."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -14,16 +18,42 @@ from test_image_data import COLOURS, PET, png
 
 import mlx_decision
 from mlx_decision.adapters import LoRALinear
-from mlx_decision.backend import Adaptable
+from mlx_decision.backend import Adaptable, HeadAdaptable, Readable
 from mlx_decision.training.checkpoint import checkpointed
 from mlx_decision.training.lora import Item, Trainee, adapters, add_adapters, logits, loss
-from tiny_models import write_d1lfm3, write_d3, write_glide
+from tiny_models import (
+    write_baselabs,
+    write_clef,
+    write_d1,
+    write_d1lfm3,
+    write_d3,
+    write_glide,
+    write_h2o,
+    write_pplx,
+)
 
 WRITERS = {
+    "clef": lambda folder: write_clef(folder, vision=True),
+    "pplx": write_pplx,
+    "pplx-joint-27b": lambda folder: write_pplx(folder, joint="27b"),
+    "pplx-joint-flash": lambda folder: write_pplx(folder, joint="flash"),
     "d3": write_d3,
     "glide": lambda folder: write_glide(folder, "9b"),
+    "baselabs-elephant": lambda folder: write_baselabs(folder, shape="elephant"),
+    "baselabs-mammoth": lambda folder: write_baselabs(folder, shape="mammoth"),
+    "baselabs-joey": lambda folder: write_baselabs(folder, shape="joey"),
+    "h2o-v1.2.3": write_h2o,
+    "h2o-two-way": lambda folder: write_h2o(folder, two_way=True),
+    "h2o-one-way": lambda folder: write_h2o(folder, two_way=True),
     "d1lfm3": write_d1lfm3,
+    "d1": write_d1,
 }
+# The load options of a layout that is not its folder's default.
+OPTIONS = {"h2o-one-way": {"reading": "one-way"}}
+# Layouts whose serving continues each question from a prefix computed once
+# (Base Labs, H2O one-way): a training pass runs the prompt whole (Base Labs:
+# the prefix as its first block), the same states up to float32 rounding.
+CONTINUED = {"baselabs-elephant", "baselabs-mammoth", "baselabs-joey", "h2o-v1.2.3", "h2o-one-way"}
 QUESTIONS = {
     "team": {
         "type": "choice",
@@ -38,7 +68,17 @@ STATES = ["please refund my order now", "the app crashes", "a refund"]
 
 @pytest.fixture(params=list(WRITERS))
 def model(request, tmp_path):
-    return mlx_decision.load(WRITERS[request.param](tmp_path / request.param))
+    folder = WRITERS[request.param](tmp_path / request.param)
+    model = mlx_decision.load(folder, **OPTIONS.get(request.param, {}))
+    model.layout = request.param
+    return model
+
+
+def served_answers(backend, request) -> dict:
+    """The base's answers before any step after the readout (H2O's yes/no floor)."""
+    if not isinstance(backend, Readable):
+        return backend.score(request).probabilities
+    return backend.score(request, finish=False).probabilities
 
 
 @contextmanager
@@ -53,7 +93,10 @@ def on_cpu():
 
 def trainee_for(backend, passes, gold=0):
     """A trainee with the release's rows and zero biases for every question of
-    ``passes``, and the items asking all of them."""
+    ``passes`` (or the family's head), and the items asking all of them."""
+    if isinstance(backend, HeadAdaptable):
+        items = [Item(passed, {q: (0, gold) for q in passed.questions}) for passed in passes]
+        return Trainee(backend.network(), [], [], backend.head), items
     rows, biases, items = [], [], []
     for passed in passes:
         golds = {}
@@ -99,7 +142,7 @@ def test_the_families_are_adaptable(model):
 def zero_adapter_answers(model):
     backend = model.backend
     requests = [model.check({"state": s, "questions": QUESTIONS}) for s in STATES]
-    served = [backend.score(r).probabilities for r in requests]
+    served = [served_answers(backend, r) for r in requests]
     count = add_adapters(backend, rank=4, seed=1)
     assert count > 0
     assert all(isinstance(layer, LoRALinear) for _, m, names in backend.adapter_targets()
@@ -122,10 +165,18 @@ def zero_adapter_answers(model):
 
 def test_an_all_zero_adapter_answers_as_the_base_on_text(model):
     """Each pass alone answers exactly as served; all passes of all requests in
-    one right-padded batch within float32 rounding."""
-    served, by_request = zero_adapter_answers(model)
+    one right-padded batch within float32 rounding. Base Labs and H2O
+    one-way: serving computes the questions' shared prefix once and continues
+    from it, a training pass reads the prompt whole, so they agree within
+    rounding (on the CPU, where float32 matmuls do not differ by shape)."""
+    continued = model.layout in CONTINUED
+    with on_cpu() if continued else nullcontext():
+        served, by_request = zero_adapter_answers(model)
     for expected, (_, alone) in zip(served, by_request, strict=True):
-        assert alone == expected
+        if continued:
+            close(alone, expected, 1e-6)
+        else:
+            assert alone == expected
 
 
 def test_a_padded_batch_answers_as_each_pass_alone(model):
@@ -147,18 +198,100 @@ def test_an_all_zero_adapter_answers_as_the_base_on_images(model, tmp_path):
     request = model.check(
         {"state": "a picture", "images": images, "questions": {"pet": PET, **QUESTIONS}}
     )
+    # A continued prefix holds the images: compared on the CPU, within rounding.
+    continued = model.layout in CONTINUED
+    with on_cpu() if continued else nullcontext():
+        served = served_answers(backend, request)
+        add_adapters(backend, rank=4)
+        passes = backend.training_passes(request)
+        assert all(p.images for p in passes)
+        trainee, items = trainee_for(backend, passes)
+        trainee.train()
+        merged = {}
+        for item in items:
+            merged |= answers(backend, trainee, [item])[0]
+    if continued:
+        close(merged, served, 1e-6)
+    else:
+        assert merged == served
+    with pytest.raises(ValueError, match="alone"):
+        backend.pass_hidden([p for p in passes] * 2)
+
+
+@pytest.mark.parametrize("shape", ["27b", "flash"])
+def test_a_joint_request_trains_every_question_of_a_pass_in_that_pass(shape, tmp_path):
+    """pplx's joint requests: one pass per request with all its questions at
+    their markers; over the input limit, one pass per chunk, as serving."""
+    folder = write_pplx(tmp_path / "tiny", joint=shape)
+    model = mlx_decision.load(folder)
+    request = model.check({"state": STATES[0], "questions": QUESTIONS})
+    (whole,) = model.backend.training_passes(request)
+    assert list(whole.questions) == list(QUESTIONS)
+    assert model.backend.pass_hidden([whole])[0].shape[0] == len(QUESTIONS)
+
+    limited = mlx_decision.load(folder, max_input_tokens=whole.length - 1)
+    backend = limited.backend
     served = backend.score(request).probabilities
     add_adapters(backend, rank=4)
     passes = backend.training_passes(request)
-    assert all(p.images for p in passes)
+    assert [list(p.questions) for p in passes] == [["team"], ["urgency", "refund"]]
     trainee, items = trainee_for(backend, passes)
     trainee.train()
     merged = {}
     for item in items:
         merged |= answers(backend, trainee, [item])[0]
     assert merged == served
-    with pytest.raises(ValueError, match="alone"):
-        backend.pass_hidden([p for p in passes] * 2)
+    with on_cpu():
+        together = {}
+        for found in answers(backend, trainee, items):
+            together |= found
+        close(together, backend.score(request).probabilities, 1e-6)
+
+
+def test_d1_s_whole_passes_answer_as_its_shared_prefix(tmp_path):
+    """d1 serves a long state's questions from one prefix pass; a training pass
+    runs each prompt whole, the same states up to rounding."""
+    from mlx_decision.models.d1.model import SHARE_TOKENS
+
+    model = mlx_decision.load(write_d1(tmp_path / "d1"))
+    backend = model.backend
+    request = model.check({"state": " ".join(STATES * 40), "questions": QUESTIONS})
+    _, shared, _ = backend.encode(request)
+    assert (len(QUESTIONS) - 1) * shared >= SHARE_TOKENS  # serving shares the prefix
+    with on_cpu():
+        served = served_answers(backend, request)
+        assert len(backend.prefix_cache) == 1
+        add_adapters(backend, rank=4)
+        passes = backend.training_passes(request)
+        assert [p.length > shared for p in passes] == [True] * len(QUESTIONS)
+        trainee, items = trainee_for(backend, passes)
+        trainee.train()
+        merged = {}
+        for found in answers(backend, trainee, items):
+            merged |= found
+    close(merged, served, 1e-6)
+
+
+def test_a_first_block_is_a_non_causal_pass_without_cached_tokens(tmp_path):
+    """Base Labs' training pass: the prefix as the row's first block. Refused
+    where it would mean something else."""
+    backbone = mlx_decision.load(write_baselabs(tmp_path / "baselabs")).backend.backbone
+    ids = mx.array([[5, 6, 7, 8, 9]])
+    whole = backbone(ids)
+    # A block of no tokens or of all of them hides nothing.
+    assert mx.array_equal(backbone(ids, first_block=mx.array([0])), whole).item()
+    assert mx.array_equal(backbone(ids, first_block=mx.array([5])), whole).item()
+    split = backbone(ids, first_block=mx.array([2]))
+    assert not mx.allclose(split[0, :2], whole[0, :2], atol=1e-6).item()
+    # The first block alone is what it computes for those tokens.
+    assert mx.allclose(split[0, :2], backbone(ids[:, :2])[0], atol=1e-5).item()
+    cache = backbone.make_cache()
+    backbone(ids[:, :2], cache=cache)
+    with pytest.raises(ValueError, match="without cached tokens"):
+        backbone(ids[:, 2:], cache=cache, first_block=mx.array([1]))
+    causal = mlx_decision.load(write_h2o(tmp_path / "h2o")).backend.backbone
+    with pytest.raises(ValueError, match="non-causal"):
+        causal(ids, first_block=mx.array([2]))
 
 
 def test_the_adapters_change_the_network_once_trained(model):
@@ -206,20 +339,32 @@ def test_gradients_match_finite_differences(model):
         rng = np.random.default_rng(1)
         picked = [n for n in params if n.endswith("lora_a")][:2]
         picked += [n for n in params if n.endswith("lora_b")][-2:]
-        picked += ["rows.0", "bias.2"]
+        if trainee.has_head:
+            heads = [n for n in params if n.startswith("head.")]
+            assert heads
+            picked += [heads[0], heads[len(heads) // 2], heads[-1]]
+        else:
+            picked += ["rows.0", "bias.2"]
         for name in picked:
             direction = rng.normal(size=params[name].shape).astype(np.float32)
             direction = mx.array(direction / np.linalg.norm(direction))
             analytic = (grads[name] * direction).sum().item()
-            # Small: the update is scaled by 8 at rank 2, so the loss bends fast.
+
+            def central(step, name=name, direction=direction):
+                values = []
+                for sign in (1, -1):
+                    moved = {**params, name: params[name] + sign * step * direction}
+                    trainee.update(tree_unflatten(list(moved.items())))
+                    values.append(loss(backend, trainee, items).item())
+                trainee.update(tree_unflatten(list(params.items())))
+                return (values[0] - values[1]) / (2 * step)
+
+            # Small steps: the update is scaled by 8 at rank 2, so the loss bends
+            # fast. Two of them extrapolated (Richardson), which takes out the
+            # cubic term: at one step it reaches a tenth of a small derivative
+            # (the first layer's down projection in Base Labs' mammoth shape).
             step = 3e-3
-            values = []
-            for sign in (1, -1):
-                moved = {**params, name: params[name] + sign * step * direction}
-                trainee.update(tree_unflatten(list(moved.items())))
-                values.append(loss(backend, trainee, items).item())
-            trainee.update(tree_unflatten(list(params.items())))
-            numeric = (values[0] - values[1]) / (2 * step)
+            numeric = (4 * central(step / 2) - central(step)) / 3
             assert analytic == pytest.approx(numeric, rel=0.02, abs=1e-4), name
 
 

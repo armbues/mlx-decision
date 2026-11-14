@@ -1,7 +1,8 @@
 """Write a Qwen3.5 decision model (Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning) as MLX.
 
-The backbone is optionally quantized, uniformly or in mixed precision; the
-family's own files (Clef's joint schema head, the letter readout of pplx,
+The backbone is optionally quantized, uniformly or in mixed precision, a
+LoRA fit's adapters fused into it first when given (the export of a fitted
+model, ``export``); the family's own files (Clef's joint schema head, the letter readout of pplx,
 d3 and GLiDE, Base Labs' readout settings, H2O-Lightning's serve config) are
 copied as released. The vision
 tower, when the release has one, is kept in its stored precision (bf16): it
@@ -61,6 +62,7 @@ def convert_qwen(
     lm_head: bool = True,
     on_step: Callable[[int, int], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    fit_weights: Path | None = None,
 ) -> None:
     """Convert; ``target_bits`` switches to mixed precision (``bits`` is then ignored).
 
@@ -78,7 +80,11 @@ def convert_qwen(
     commit the weights came from, recorded in the marker. ``on_step(done,
     total)`` hears each tensor written and ``cancelled()`` stops the
     conversion between tensors (``Cancelled``); mixed precision reports and
-    stops through ``progress`` instead.
+    stops through ``progress`` instead. ``fit_weights`` is a LoRA fit's
+    ``fit.safetensors``: its adapters are fused into the weights before
+    anything is quantized (the mixed-precision sweep answers with them, and
+    for Clef with the fit's head), and the marker's ``fused`` holds their
+    rank and scale.
     """
     if target_bits is not None and load_for_sweep is None:
         raise ValueError(f"{family} models have no mixed precision; use --bits")
@@ -94,6 +100,9 @@ def convert_qwen(
         config.pop("vision_config", None)
     vision_weights: dict[str, mx.array] = {}
     mixed = None
+    fused = None
+    if fit_weights is not None:
+        changed, unused, fused = _fusing(Path(fit_weights))
     if target_bits is None:
         quantization = convert_text_weights(
             config,
@@ -109,12 +118,21 @@ def convert_qwen(
             lm_head=lm_head,
             on_step=on_step,
             cancelled=cancelled,
+            changed=changed if fused else None,
         )
+        if fused and unused:
+            raise ValueError(
+                f"{fit_weights}: its adapters do not fit this model (none of its weights is "
+                f"{sorted(unused)[0]})"
+            )
         if quantization is not None:
             config["quantization"] = quantization
     else:
+        backend = load_for_sweep(path)
+        if fused:
+            _apply_fit(backend, Path(fit_weights))
         backbone, mixed = _mixed_plan(
-            load_for_sweep(path), target_bits, group_size, quantize_output_embeddings, progress
+            backend, target_bits, group_size, quantize_output_embeddings, progress
         )
         bits = mixed["base_bits"]
         config["quantization"] = quantize_text_model(
@@ -150,6 +168,7 @@ def convert_qwen(
             else {}
         ),
         "vision": vision,
+        **({"fused": fused} if fused else {}),
     }
     if mixed:
         marker["mixed"] = {
@@ -159,6 +178,44 @@ def convert_qwen(
         }
         (output / SENSITIVITY_FILE).write_text(json.dumps(mixed["report"], indent=2) + "\n")
     (output / MARKER_FILE).write_text(json.dumps(marker, indent=2) + "\n")
+
+
+def _fusing(fit_weights: Path):
+    """For a LoRA fit's ``fit.safetensors``: ``changed`` (``convert_text_weights``'s:
+    the adapted projections' weights with their update added), the adapted
+    layers it has not seen yet, and the adapters' rank and scale."""
+    from ..adapters import fused_weight, read_adapters
+
+    pairs, scale = read_adapters(fit_weights)
+    if not pairs:
+        raise ValueError(f"{fit_weights}: holds no adapters to fuse")
+    unused = set(pairs)
+    prefix = "language_model.model."
+
+    def changed(name: str, value: mx.array) -> mx.array:
+        layer = name.removeprefix(prefix).removesuffix(".weight")
+        if not name.startswith(prefix) or not name.endswith(".weight") or layer not in unused:
+            return value
+        a, b = pairs[layer]
+        if value.shape != (b.shape[1], a.shape[0]):
+            raise ValueError(f"{fit_weights}: the adapter for {layer} has other shapes")
+        unused.discard(layer)
+        return fused_weight(value, a, b, scale)
+
+    rank = next(iter(pairs.values()))[0].shape[1]
+    return changed, unused, {"rank": rank, "scale": scale}
+
+
+def _apply_fit(backend, fit_weights: Path) -> None:
+    """A LoRA fit's adapters fused into a loaded backend's backbone, and its head
+    (Clef) over the release's, so the mixed-precision sweep answers as the fit."""
+    from .qwen import load_fit_adapters
+
+    load_fit_adapters(backend.backbone, fit_weights)
+    if hasattr(backend, "load_head") and any(
+        name.startswith("head.") for name in mx.load(str(fit_weights))
+    ):
+        backend.load_head(fit_weights)
 
 
 def _mixed_plan(backend, target_bits, group_size, quantize_output_embeddings, progress):

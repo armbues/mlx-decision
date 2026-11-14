@@ -40,7 +40,7 @@ from tokenizers import Tokenizer
 
 from ...backbones.lfm2.load import load_text_model
 from ...backbones.qwen3_5.cache import ConcatenateKVCache
-from ...backend import BackendOutput, Capabilities
+from ...backend import BackendOutput, Capabilities, TrainingPass
 from ...errors import DecisionError
 from ...tokenizer_file import read_tokenizer
 from ...types import Choice, Noul, Request
@@ -243,6 +243,49 @@ class D1Backend:
             start = end
         return out
 
+    # LoRA training (``backend.Adaptable``)
+
+    @property
+    def decoder_layer(self) -> type:
+        return type(self.model.layers[0])
+
+    def network(self):
+        return self.model
+
+    def adapter_targets(self) -> list[tuple[str, Any, tuple[str, ...]]]:
+        """The MLP projections of every decoder layer."""
+        return [
+            (f"layers.{index}.feed_forward", layer.feed_forward, ("w1", "w3", "w2"))
+            for index, layer in enumerate(self.model.layers)
+        ]
+
+    def training_passes(self, request: Request) -> list[TrainingPass]:
+        """One pass per question, its whole prompt with the token ids serving
+        gives it. (Serving may compute the prompts' shared prefix once and
+        continue from it: the same states, the model being causal.)"""
+        encoded, _, cut = self.encode(request)
+        return [
+            TrainingPass(
+                question.input_ids,
+                {question.question_id: self.question_features(question, None, cut)},
+                truncated=cut,
+            )
+            for question in encoded
+        ]
+
+    def pass_hidden(self, passes: list[TrainingPass]) -> list[mx.array]:
+        """Each pass's hidden state at its last token (``[1, width]``, float32),
+        the passes as one right-padded batch (causal, so the padding after a
+        row's end changes nothing before it)."""
+        if any(p.images for p in passes):
+            raise ValueError("this family is text only")
+        widest = max(p.length for p in passes)
+        ids = mx.array([p.tokens + [0] * (widest - p.length) for p in passes])
+        hidden = self.model(ids)
+        return [
+            hidden[row, p.length - 1 : p.length].astype(mx.float32) for row, p in enumerate(passes)
+        ]
+
     def question_features(
         self, question: Encoded, hidden: mx.array, truncated: bool = False
     ) -> Features:
@@ -331,6 +374,7 @@ def load(
     path: Path,
     max_input_tokens: int | None = None,
     prefix_cache_gb: float = DEFAULT_PREFIX_CACHE_GB,
+    fit_weights: Path | None = None,
 ) -> D1Backend:
     """Load d1-3B from a release folder (text only: the vision tower is not read).
 
@@ -342,7 +386,8 @@ def load(
     for kept prefixes (the computed state of a long request state), so a
     request with a state seen recently and other questions computes only its
     questions; 0 turns keeping off (the questions of one request still share
-    their prefix).
+    their prefix). ``fit_weights`` is a LoRA fit's ``fit.safetensors``: its
+    adapters are fused into the model's weights.
     """
     if prefix_cache_gb < 0:
         raise ValueError("prefix_cache_gb must be 0 (off) or more")
@@ -358,4 +403,9 @@ def load(
         path.resolve().name, model, tokenizer, max_input_tokens, prefix_cache_gb=prefix_cache_gb
     )
     backend.precision = str(model.model.embed_tokens.weight.dtype).rsplit(".", 1)[-1]
+    if fit_weights is not None:
+        from ...adapters import load_adapters
+
+        load_adapters(backend.adapter_targets(), fit_weights)
+        mx.eval(model.parameters())
     return backend

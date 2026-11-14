@@ -57,9 +57,9 @@ Apple M5 Pro (20-core GPU, 64 GB); the runs behind them are in
 
 | Your model | `auto` trains | Takes | Try instead |
 |---|---|---|---|
-| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout`: each option's readout row | one scoring pass, then seconds | `lora` on d3, GLiDE and d1 LFM3 when the network has to see something new |
+| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout`: each option's readout row | one scoring pass, then seconds | `lora` when the network has to see something new |
 | Laya, Julia | `finetune`: the whole encoder | minutes | `--head-only` when memory is short |
-| Clef | `head`: the decision head | minutes, and disk for stored states | `calibrate`, often the useful one |
+| Clef | `head`: the decision head | minutes, and disk for stored states | `calibrate`, often the useful one; `lora` adapts the network with the head |
 
 **Only the probabilities are off?** `--method calibrate` works on every
 family. It fits one temperature per question (and a bias per option
@@ -83,15 +83,20 @@ kind. A fine-tuned encoder can need far fewer rows: Laya reached 94.8%
 on TREC from 100. Under 50 rows, or under 10 for an option, the fit
 warns.
 
-**When LoRA pays.** `lora` (d3, GLiDE and d1 LFM3) adapts the network itself
-where a readout fit only retrains the answer step. On images that
-matters: d3-edge on 37 pet breeds went from 86.2% (readout) to 90.2%
-(LoRA). On text, where the network already reads what the answer needs,
-it lands within a point or two of the readout fit (SST-5: 52.5 against
-about 51), at minutes instead of seconds. Its defaults (rank 8, learning
-rate 1e-4, two epochs) came out of a sweep in which only the learning
-rate mattered: above about 3e-4 the fit breaks down. It needs an
-unquantized base. Details: [Kinds](#kinds).
+**When LoRA pays.** `lora` (every family but Laya and Julia) adapts the
+network itself where a readout fit only retrains the answer step. On
+images that matters: d3-edge on 37 pet breeds went from 86.2% (readout)
+to 90.2% (LoRA). On text, where the network already reads what the
+answer needs, it lands within a point or two of the readout fit (SST-5:
+52.5 against about 51), at minutes instead of seconds. Its defaults
+(rank 8, learning rate 1e-4, two epochs) came out of a sweep in which
+only the learning rate mattered: above about 3e-4 the fit breaks down.
+It needs an unquantized base. These numbers are d3-edge's and d1-2B's.
+On Clef, pplx, Base Labs, H2O-Lightning and d1 the kind runs but has no
+measurements yet; their models are several times larger, so a fit takes
+correspondingly longer, and a long fit can be stopped and kept
+([Progress, events, cancel](#progress-events-cancel)). Details:
+[Kinds](#kinds).
 
 **More rows than you can label.** A larger model's answers can label
 data for a smaller one, with its probabilities as soft labels. That
@@ -193,7 +198,8 @@ What to expect in general:
 - **d3, GLiDE and d1 LFM3** gain most from `lora` where the network has to
   see something new, such as pet breeds in photos; on text tasks it has
   landed within a point or two of the readout fit, at many times its
-  time.
+  time. What `lora` gains on the other families that take it (Clef,
+  pplx, Base Labs, H2O-Lightning, d1) is not measured yet.
 - **Clef** gains little from its head alone (2 to 3 points on entailment).
   Its calibration fit is the useful one: it makes the probabilities
   trustworthy when Clef is overconfident, as on ANLI-R3 (ECE 20.9 → 2.8).
@@ -613,8 +619,8 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
 
 | Family | `auto` | What is trained | Written to the fitted folder | Also available |
 |---|---|---|---|---|
-| Clef | `head` | the decision head on top of the frozen backbone | the head (clef-flash: 244 MB) | `calibrate` |
-| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout` | each option's readout row and a bias, on the frozen network | rows and biases (kilobytes) | `calibrate`; `lora` for d3, GLiDE and d1 LFM3 |
+| Clef | `head` | the decision head on top of the frozen backbone | the head (clef-flash: 244 MB) | `calibrate`, `lora` |
+| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout` | each option's readout row and a bias, on the frozen network | rows and biases (kilobytes) | `calibrate`, `lora` |
 | Laya, Julia | `finetune` | the whole encoder and the marker head (`--head-only`: the head alone) | the encoder and head (Julia 0.3 GB, laya 0.8 GB) | `calibrate` |
 
 - **`calibrate`** (every family): one temperature per question, and one
@@ -644,13 +650,23 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
   in bf16 with float32 master weights and moments, and activations are
   recomputed per layer (gradient checkpointing). The fitted weights are
   stored in bf16.
-- **`lora`** (d3, GLiDE, d1 LFM3; never `auto`'s pick): adapts the network
+- **`lora`** (Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3,
+  d1; never `auto`'s pick): adapts the network
   itself. Small low-rank adapters (LoRA) go on the MLP projections of
   every decoder layer, and train together with each question's readout
   rows and option biases (starting from the release's rows, or from a
-  fitted base's readout fit). The loss runs through the model's own
+  fitted base's readout fit). Clef has no readout rows: its decision
+  head trains with the adapters instead, starting from the release's
+  head, or from a head fit's when the base is one, and the fitted
+  folder holds both. The loss runs through the model's own
   prompt and readout, as it answers; the vision tower runs once per
-  image and stays frozen. AdamW 1e-4 (`--learning-rate`; above about
+  image and stays frozen (d1 and GLiDE take no images). A pplx v1.2
+  request trains all its questions in its one pass; H2O-Lightning
+  trains in the reading it is loaded with and its fit is served in
+  that reading. Where serving computes a state once for several
+  questions (Base Labs, H2O-Lightning one-way, d1), training runs each
+  question's whole prompt, which gives the same answers at more
+  compute for examples with many questions. AdamW 1e-4 (`--learning-rate`; above about
   3e-4 the fit breaks down), a short warm-up and a linear decay; rank 8
   (`--rank`; the adapters' scale is 16 / rank, so the learning rate
   stays right when the rank changes). Text examples go in batches of up
@@ -659,15 +675,23 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
   readout fit takes seconds after its scoring pass, LoRA takes minutes:
   about 0.12 s per photo on d3-edge and 0.35 s per Doom frame on d1-2B
   per epoch on the M5 Pro above. It needs an unquantized base (a
-  quantized copy is refused; fit the model it was converted from).
+  quantized copy is refused; fit the model it was converted from, then
+  [export the fit](#exporting-a-lora-fit) quantized). Measured so far on
+  d3-edge and d1-2B only: the other families, and their 27B models in
+  particular, are not.
 
 The trained kinds use cross-entropy with label smoothing 0.1 plus a Brier
 term (against a soft label's distribution: no smoothing); the readout fit
 uses the cross-entropy alone. `head` and
 `finetune` train for 3 epochs, `lora` for 2 (`--epochs`). After each epoch they score
 the dev part, keep the epoch with the lowest dev loss, and stop when an
-epoch is worse than the best one before it. `--no-early-stop` trains
-every epoch (the best is still kept).
+epoch is worse than the best one before it. A LoRA fit checks more
+often, since its epochs are long: four times an epoch, at evenly spaced
+steps (an epoch of fewer than four steps: at its end). It keeps the
+adapters and readouts of the check with the lowest dev loss and stops
+after two checks in a row that are worse than the best; the report
+names the kept check by its step and its share of the epochs.
+`--no-early-stop` trains every epoch (the best is still kept).
 
 A family's other kinds are refused with a message naming the ones it
 takes. With `--seed` fixed, `calibrate` and `readout` give the same
@@ -734,13 +758,15 @@ activations, kept hidden states). It shows the estimate and checks it
 against this Mac's GPU working set, the same check the other commands
 make, which is about two thirds of the memory on a 16 GB Mac. A run over
 it is refused, and the message names smaller runs that would fit
-(`--head-only`, `--method readout` for a LoRA fit, `--method
+(`--head-only`, the family's own kind for a LoRA fit, `--method
 calibrate`) or a quantized copy to convert first. A head fit also shows
 the disk its stored states need. A LoRA fit counts the adapters with
-their optimizer state, one recomputed layer of its longest example and
+their optimizer state (and Clef's head with its own), one recomputed
+layer of its longest example and
 the vision tower's rows of every training image, which it keeps for the
 run (about 0.3 MB per pet photo on d3-edge, 1.2 MB per Doom frame on
-d1-2B).
+d1-2B). Its figures were measured on d3-edge and d1-2B; on the larger
+families they are not checked against a run yet.
 
 Peak memory of the `auto` runs, estimated by `training fit` for these
 datasets (measured, where the run above was made), and the smallest Mac
@@ -808,6 +834,17 @@ training batch, or the next 20 steps of a search. A second Ctrl-C stops
 it at once. A stopped run writes nothing: there is no half-written
 folder.
 
+A LoRA fit is the exception, because it can run for hours: once it has
+checked its dev loss, the first Ctrl-C ends the training at the next
+step and the fit finishes from its best check so far (the closing
+calibration, the scoring, the folder; the report says where it was
+stopped). A second Ctrl-C discards the run, a third stops at once.
+Before the first check there is nothing to keep, and the run says so
+and writes nothing. In the Studio, Stop does the same and Discard is
+offered beside it. A fit cannot be resumed. Each check is a `train`
+event whose `metrics` hold `check`, `checked_step`, `epochs`,
+`dev_loss` and `best`.
+
 A program that runs `training fit --events` can have the run stop when
 the program ends: it sets `MLX_DECISION_WATCH_STDIN=1` in the run's
 environment, gives it a pipe as stdin and never writes to it. When the
@@ -840,6 +877,9 @@ A fitted model is a folder:
   not copied. A LoRA fit's adapters are fused into the base's weights
   when it loads, so it answers as fast as the base.
 - `training.json`: the full report and the options of the run.
+
+A LoRA fit needs its unquantized base to load.
+[Exporting it](#exporting-a-lora-fit) gives a folder that does not.
 
 It loads anywhere a model does, and its name is the folder's name:
 
@@ -898,6 +938,42 @@ was made: two-way for v1.4 unless the fit was made one-way (in Python,
 `fit(..., reading="one-way")`), one-way for v1.2.3. Loading it takes that
 reading by itself; asking for the other one (`--reading`) is refused.
 
+### Exporting a LoRA fit
+
+A LoRA fit is served on its unquantized base: its adapters are fused
+into the base's weights each time it loads. `convert` writes that once,
+and can quantize the result:
+
+```bash
+mlx-decision convert -m d3-pets -o d3-pets-q8 -q     # 8-bit
+mlx-decision convert -m d3-pets -o d3-pets-mlx       # as stored
+```
+
+The output is a fitted model that carries its own base, so it answers
+without the base folder and moves as one folder:
+
+- `weights/`: the base with the adapters fused in, quantized as asked
+  (`-q`, `--bits`, `--target-bits`, as for any
+  [conversion](CLI.md#quantizing-convert)). It is a plain model folder of its
+  family, and loads and converts by itself, then without the fit's
+  other parts.
+- `fit.safetensors`, `training.json` and `mlx_decision.json`: the fit's
+  readout rows and biases, its closing calibration, Clef's trained
+  head, and its report. The marker names `weights` as the base and, in
+  `export`, the fit and the base it came from.
+
+`run`, `chat`, `server`, `mcp`, `benchmark` and the Studio take an
+export as they take any fitted model. Exported as stored, it gives the
+fitted model's answers exactly; quantized, it differs as a quantized
+copy does, which `training eval -m EXPORT --compare FIT` measures. A fit
+on an export starts from its weights and is written to another folder.
+
+d1 LFM3 and d1 models are exported as stored only (they have no
+quantized form). A fit of another kind is refused: a readout, head or
+calibration fit leaves its base's weights as they are, so there is
+nothing to fuse; for a quantized fitted model of those kinds, convert
+the base and fit the copy.
+
 ## Evaluating
 
 ```bash
@@ -936,7 +1012,7 @@ import threading
 
 from mlx_decision.training import evaluate, fit, label
 
-stop = threading.Event()            # stop.set() from another thread cancels
+cancel = threading.Event()          # cancel.set() from another thread cancels
 
 result = fit(
     "SupersonicLabs/Julia-1",
@@ -948,7 +1024,7 @@ result = fit(
     seed=0,
     epochs=None,                   # the kind's default: 3, lora 2
     on_event=lambda event: print(event.as_json()),
-    cancel=stop.is_set,
+    cancel=cancel.is_set,
 )
 print(result.metrics["answer_type"]["after"])
 
@@ -973,6 +1049,8 @@ options: `validation=` and `holdout=` (as `--validation` and
 `--holdout`; with neither, data without a report split holds back a
 fifth),
 `calibration=` (as `--calibration`), `learning_rate=` and `rank=` (lora),
+`stop=` (as `cancel=`: ends a lora fit's training and keeps its best
+dev check, as the first Ctrl-C does),
 `head_only=`, `early_stop=`, `overwrite=` and
 the loader's options (`max_input_tokens=`, H2O-Lightning's `reading=`).
 On a [mix](#mixes-of-datasets), `result.sources` holds the report per
@@ -984,10 +1062,12 @@ output that exists (without `overwrite=True`).
 
 ## Not in this version
 
-- LoRA for Clef, pplx, Base Labs, H2O-Lightning and d1 (their networks
-  stay frozen, and only the head or the readout rows train), and full
-  fine-tuning of any of the LLM-based families.
+- Full fine-tuning of any of the LLM-based families.
 - LoRA on a quantized base, or on the attention and DeltaNet projections.
+- Measurements of LoRA on Clef, pplx, Base Labs, H2O-Lightning and d1
+  (it runs; what it gains and costs there is not measured yet).
+- Resuming a stopped or crashed fit, and exporting a fit that is not a
+  LoRA fit.
 - Videos in training data.
 - Multi-label tasks (several correct options for one question).
 - Generating training data: a teacher labels rows that exist

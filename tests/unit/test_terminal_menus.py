@@ -78,7 +78,7 @@ def test_fit_menus_offer_lora_beside_the_readout(tmp_path):
     screen = term.text()
     assert "readout, then calibrate  [auto]" in screen
     lora = next(line for line in screen.splitlines() if "lora, then calibrate" in line)
-    assert "(adapts the network: minutes)" in lora and "peak" in lora
+    assert "(adapts the network: minutes to hours)" in lora and "peak" in lora
     term.send(DOWN + ENTER)
     term.expect("Report on:")
     term.send(ENTER)
@@ -92,7 +92,7 @@ def test_fit_menus_offer_lora_beside_the_readout(tmp_path):
     assert term.wait(300) == 0, term.text()
     screen = term.text()
     assert "method: lora, then calibrate (rank 8" in screen
-    assert "kept epoch" in screen and "wrote tiny-d3-tickets" in screen
+    assert "kept the dev check at step" in screen and "wrote tiny-d3-tickets" in screen
 
 
 def test_no_input_never_asks(tmp_path):

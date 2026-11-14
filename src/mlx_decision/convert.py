@@ -1,4 +1,4 @@
-"""Write an MLX copy of a model, optionally quantized."""
+"""Write an MLX copy of a model, optionally quantized; of a LoRA-fitted model, its export."""
 
 import shutil
 from collections.abc import Callable
@@ -7,7 +7,7 @@ from pathlib import Path
 from .errors import require_metal
 from .events import Cancelled, Event, Steps
 from .hub import is_repo_id, resolve_model_path
-from .registry import detect_family, resolve
+from .registry import FITTED, detect_family, resolve
 
 
 def default_output(
@@ -40,6 +40,12 @@ def convert(
 ) -> Path:
     """Convert ``model`` (folder or Hub repo id) into the folder ``output``.
 
+    A model fitted with ``lora`` is exported (``export``): its adapters are
+    fused into a copy of its base's weights (``output/weights``, converted
+    with ``options`` as any model), and ``output`` is a fitted model on
+    them that answers without the base folder. A fitted model of another
+    kind is refused, saying why.
+
     ``options`` go to the family's converter: ``bits`` (None for no
     quantization), ``group_size`` and ``quantize_output_embeddings``, or
     ``target_bits`` and ``progress`` for mixed precision. ``on_event``
@@ -57,7 +63,14 @@ def convert(
     emit(Event("load", message=f"reading {model}"))
     path = resolve_model_path(model)
     family = detect_family(path)
-    if family.converter is None:
+    fitted = None
+    if family is FITTED:
+        from .export import check_exportable, export_fitted
+        from .fitted import open_folder
+
+        fitted = open_folder(path)
+        check_exportable(fitted)
+    elif family.converter is None:
         raise ValueError(f"{family.name} models cannot be converted; they load as they are")
     # A Hub id, or only the folder name: a local path would put the user's
     # directories into a folder that may be shared.
@@ -90,9 +103,12 @@ def convert(
     try:
         if cancelled():
             raise Cancelled()
-        resolve(family.converter)(
-            path, partial, source=source, on_step=on_step, cancelled=cancelled, **options
-        )
+        if fitted is not None:
+            export_fitted(fitted, partial, on_step=on_step, cancelled=cancelled, **options)
+        else:
+            resolve(family.converter)(
+                path, partial, source=source, on_step=on_step, cancelled=cancelled, **options
+            )
         write()
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)

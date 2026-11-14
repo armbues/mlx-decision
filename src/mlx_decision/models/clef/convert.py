@@ -38,6 +38,7 @@ def convert(
     revision: str | None = None,
     on_step: Callable[[int, int], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    fit_weights: Path | None = None,
 ) -> None:
     """Convert (see ``convert_qwen``); ``target_bits`` switches to mixed precision."""
     convert_qwen(
@@ -56,4 +57,5 @@ def convert(
         revision,
         on_step=on_step,
         cancelled=cancelled,
+        fit_weights=fit_weights,
     )

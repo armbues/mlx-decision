@@ -127,8 +127,9 @@ class Trainable(Protocol):
 class TrainingPass:
     """One sequence of a request as a LoRA fit runs it: its token ids, each of
     its questions' readout (by id, in the order of their answer slots; the
-    ``Features`` without ``hidden``), the family's frozen inputs (such as
-    the vision tower's rows, computed once) and whether it holds images."""
+    ``Features`` without ``hidden``; for a family that answers from a head,
+    only their option ids), the family's frozen inputs (such as the vision
+    tower's rows, computed once) and whether it holds images."""
 
     tokens: list[int]
     questions: dict[str, "Features"]
@@ -143,7 +144,8 @@ class TrainingPass:
 
 @runtime_checkable
 class Adaptable(Protocol):
-    """A family whose network a LoRA fit adapts (d3, GLiDE, d1 LFM3).
+    """A family whose network a LoRA fit adapts (Clef, pplx, d3, GLiDE, Base Labs,
+    H2O, d1 LFM3, d1).
 
     ``network()`` is the text model the adapters go into; ``adapter_targets()``
     the projections they wrap, as ``(prefix, module, names)`` with prefixes
@@ -165,3 +167,23 @@ class Adaptable(Protocol):
     def training_passes(self, request: Request) -> list[TrainingPass]: ...
 
     def pass_hidden(self, passes: list[TrainingPass]) -> list[Any]: ...
+
+
+@runtime_checkable
+class HeadAdaptable(Protocol):
+    """An ``Adaptable`` family that answers from a decision head (Clef): a LoRA
+    fit trains the head with the adapters, in one pass.
+
+    ``head`` is the module. ``pass_hidden`` gives every token's states of a
+    pass (float32, ``[tokens, width]``) and ``pass_logits(passed, hidden)``
+    the head's logits per question of the pass, in the order of
+    ``passed.questions``, differentiable in the head and the adapters.
+    ``load_head(file)`` loads a head fit's tensors (``fit.safetensors``) over
+    the head, where a fit starts from one.
+    """
+
+    head: Any
+
+    def pass_logits(self, passed: TrainingPass, hidden: Any) -> list[Any]: ...
+
+    def load_head(self, file: Any) -> None: ...

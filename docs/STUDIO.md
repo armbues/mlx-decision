@@ -621,12 +621,13 @@ pick for a model and its data and what to expect.
   reads images; the plan refuses others).
 - **Method**: the kinds the base model's family can learn, each a card
   with its memory at the peak (an estimate) and whether that fits this
-  Mac; the one `--method auto` would take is marked Recommended. For d3,
-  GLiDE and d1 LFM3 models, a panel below the cards offers LoRA, Adapt the
-  network itself ([`--method lora`](TRAINING.md#kinds)): what it does,
-  that it takes minutes, its memory at the peak, its own Options
-  (epochs, learning rate, rank) and its own Start LoRA Fit button. Start
-  Fit keeps running the card picked above.
+  Mac; the one `--method auto` would take is marked Recommended. For
+  every family but Laya and Julia, a panel below the cards offers LoRA,
+  Adapt the network itself ([`--method lora`](TRAINING.md#kinds)): what
+  it does (for Clef, with its decision head), that it takes minutes on
+  a small model and hours on a large one, its memory at the peak, its
+  own Options (epochs, learning rate, rank) and its own Start LoRA Fit
+  button. Start Fit keeps running the card picked above.
 - **Result**: Save as, the fitted model's name in the workspace's
   `models/`; Options: the epochs, whether to stop early when the
   tuning rows get worse, the seed, and the Calibration that ends the fit
@@ -638,13 +639,15 @@ Start Fit (⌘↩) starts it as a job that holds the GPU. While it runs,
 the page shows its stages (Check, Score before, Train, Calibrate, Score
 after, Write, as its kind goes through them), the step with the measured
 time left, the loss where the kind reports one, and the log as
-`training fit` prints it.
+`training fit` prints it. A LoRA fit's chart also shows the dev loss at
+each of its checks, four an epoch, with the best so far named below it.
 
 The report shows, per question, Before, After and Change on the rows
 kept aside (accuracy, macro-F1, calibration error, the change in
 points; for a mix, a Per dataset table follows: each dataset's
 accuracy and calibration error before and after, held-out ones
-marked), the kept epoch ("Kept epoch 3 of 4"), the calibration used
+marked), the kept epoch ("Kept epoch 3 of 4"; a LoRA fit: the kept dev
+check by its step, and where it was stopped), the calibration used
 ("Calibration (auto): temperature only."), how long it took, and
 The fitted model: its name, where it was saved (Show in Finder) and
 Same in a terminal, the command that does the same. Its buttons:
@@ -730,6 +733,14 @@ outcome is its last event: done, error or cancelled. When the Studio
 stops (Ctrl-C), it stops its jobs first, and they end interrupted. When
 the Studio is killed, its jobs notice and stop within seconds, writing
 nothing.
+
+A LoRA fit keeps what it has, since it can run for hours: Stop ends its
+training at the next step, and the fit finishes from its best dev check
+(calibration, scoring, the folder) and ends done, its report saying
+where it was stopped. While it finishes, Discard is offered where Stop
+was: it stops the job as Stop stops the others, with nothing written.
+Stopped before its first check, a LoRA fit has nothing to keep and ends
+stopped, saying so in its log.
 
 ## The workspace
 

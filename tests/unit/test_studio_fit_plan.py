@@ -173,8 +173,14 @@ def test_lora_is_planned_apart_and_its_settings_go_with_it(studio, models):
     prepared = prepare(models / "tiny-d3", studio.data, holdout=0.2, seed=0)
     assert lora["peak_bytes"] == prepared.estimate(["lora", "calibrate"], False).peak_bytes
     assert lora["fits"] == (lora["peak_bytes"] <= body["working_set"])
-    assert "minutes" in lora["description"]
-    assert plan(studio, "tiny-clef").json()["lora"] is None
+    assert "minutes on a small model" in lora["description"]
+    assert "its answer rows" in lora["description"]
+    # Clef's LoRA trains its head with the adapters; Laya and Julia have none.
+    clef = plan(studio, "tiny-clef").json()
+    assert [m["method"] for m in clef["methods"]] == ["head", "calibrate"]
+    assert clef["lora"]["kinds"] == ["lora", "calibrate"]
+    assert "together with its decision head" in clef["lora"]["description"]
+    assert plan(studio, "tiny-laya").json()["lora"] is None
     fit = {"kind": "fit", "model": "tiny-d3", "data": "tickets"}
     for wrong, param in (
         ({"method": "readout", "rank": 4}, "method"),

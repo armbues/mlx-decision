@@ -8,7 +8,7 @@ import { Download, Picture } from "../components/icons.js";
 import { LoadButton } from "../components/load-button.js";
 import { groupColour, groupLabel, markOf } from "../families.js";
 import { MenuItem, MenuSeparator } from "../components/menu.js";
-import { duration, gigabytes, parameters, plural } from "../format.js";
+import { duration, fittedOn, gigabytes, parameters, plural } from "../format.js";
 import { chooseModel } from "../playground/session.js";
 import { SHORTCUTS, onKey } from "../keys.js";
 import { openConvert } from "../models/convert.js";
@@ -48,7 +48,7 @@ const LOCATIONS = {
 };
 
 function subline(model) {
-  if (model.fitted) return `fitted on ${model.base}`;
+  if (model.fitted) return fittedOn(model);
   return [model.maker ?? model.family_title, model.precision, PLACES[model.place]].filter(Boolean).join(" · ");
 }
 
@@ -589,7 +589,8 @@ function Details() {
 
       ${(model.fitted || fits.length > 0) &&
       html`<section class="igroup"><h4>${model.fitted ? "Fitted" : "Fitted from this model"}</h4><dl>
-        ${model.fitted && html`<${Kv} label="Base"><a href=${href("models", model.base)}>${model.base}</a><//>`}
+        ${model.fitted && !model.export && html`<${Kv} label="Base"><a href=${href("models", model.base)}>${model.base}</a><//>`}
+        ${model.export && html`<${Kv} label="Exported from"><code>${model.export.fit}</code>, a LoRA fit on <code>${model.export.base}</code>; its weights are inside it<//>`}
         ${fits.map((fit) => html`<${Kv} label="Fit"><a href=${href("models", fit.name)}>${fit.name}</a><//>`)}
       </dl></section>`}
 

@@ -28,6 +28,24 @@ All notable changes to this project are documented here. The format follows
   answers in OpenAI's shape, and `GET /v1/models/{id}` is new. The
   Studio's Get Code has an OpenAI SDK tab (the questions as a pydantic
   class).
+- The `lora` kind of fit for every family with a frozen network: Clef,
+  pplx (v1.1's requests and v1.2's joint requests), Base Labs,
+  H2O-Lightning (in the reading it is loaded with) and d1, beside d3,
+  GLiDE and d1 LFM3. Clef's adapters train together with its decision
+  head. Built and tested on small test models; what it gains and costs
+  on these families' releases is not measured yet.
+- A LoRA fit checks its dev loss four times an epoch, keeps the best
+  check and stops early after two worse ones in a row. Stopped (the
+  first Ctrl-C, Stop in the Studio, `fit(stop=...)` in Python) once it
+  has a check, it finishes from its best check instead of writing
+  nothing; a second Ctrl-C, or Discard in the Studio, discards it. The
+  Studio's loss chart shows the checks.
+- `convert` on a LoRA-fitted model exports it: the adapters fused into
+  a copy of the base's weights, quantized on request (`-q`, `--bits`,
+  `--target-bits`; d1 LFM3 and d1 as stored only), in a folder that
+  carries those weights with the fit's readouts, calibration and
+  Clef's head, and so answers without the base. A fitted model of
+  another kind is refused with the reason.
 - `model.decide(state, Cls)` takes a pydantic class and returns an
   instance of it (`with_result=True`: the instance and the `Result`),
   with the same rules; a field it cannot answer raises `DecisionError`
@@ -52,6 +70,15 @@ All notable changes to this project are documented here. The format follows
   278). `training fit` takes `readout` (the default) and `lora`.
   GLiDE-0.4B, an encoder, is refused with a message that says so.
 
+### Changed
+
+- A LoRA fit's report (`training.json`) names the dev check it kept
+  (`training.kept`, with every check in `training.checks`) where it
+  named an epoch (`training.best_epoch`); its early stop now takes two
+  worse checks in a row, not one worse epoch.
+- The summary before a fit says LoRA takes minutes on a small model and
+  hours on a large one.
+
 ### Fixed
 
 - A pplx or d3 folder whose `decision_config.json` has settings their
@@ -67,6 +94,10 @@ All notable changes to this project are documented here. The format follows
 - `training fit` with `finetune` on Laya or Julia no longer stops with
   "the vector kernels do not produce a logsumexp" when a batch holds a
   single row (a long row, or the last of an epoch).
+- `scripts/quantization_report.py` runs again with d3's reference
+  fixture (it stopped on a request the wire format refuses) and
+  compares fitted models, so a LoRA fit's export can be measured
+  against the fit.
 
 ## [1.3.0] - 2026-11-08
 

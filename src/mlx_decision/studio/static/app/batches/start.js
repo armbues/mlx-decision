@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { splitOption } from "../datasets/splits.js";
 import { api } from "../api.js";
 import { closeSheet, openSheet } from "../components/sheet.js";
-import { plural } from "../format.js";
+import { fittedOn, plural } from "../format.js";
 import { navigate } from "../router.js";
 import { batches, loadBatches, runningBatch } from "../store/batches.js";
 import { dataChanged, dataFiles, datasetOf, describe, described, freeName, nameTaken, summaryKey } from "../store/data.js";
@@ -247,7 +247,7 @@ function NewBatch() {
       ${models.value && models.value.length === 0
         ? html`<${NoModels} />`
         : html`<select id="batch-model" value=${current.model ?? ""} onChange=${(event) => set({ model: event.target.value })}>
-            ${(models.value ?? []).map((entry) => html`<option value=${entry.name}>${entry.name}${entry.fitted ? ` (fitted on ${entry.base})` : ""}</option>`)}
+            ${(models.value ?? []).map((entry) => html`<option value=${entry.name}>${entry.name}${entry.fitted ? ` (${fittedOn(entry)})` : ""}</option>`)}
           </select>`}
 
       <label for="batch-name">Name</label>

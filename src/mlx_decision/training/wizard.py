@@ -160,7 +160,7 @@ def _choices(prepared) -> list[tuple[tuple[str, bool], str]]:
         if method == main:
             name += "  [auto]" if not head_only else ""
         if method == "lora":
-            name += "  (adapts the network: minutes)"
+            name += "  (adapts the network: minutes to hours)"
         peak = estimate.peak_bytes / 1e9
         text = f"{name:<36} peak {peak:.1f} GB"
         if estimate.disk_bytes:

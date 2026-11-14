@@ -52,7 +52,7 @@ WEIGHT_KINDS = ("head", "finetune", "lora")
 TENSOR_GROUPS = {
     "calibration": ("calibrate",),
     "readout": ("readout", "lora"),
-    "head": ("head", "finetune"),
+    "head": ("head", "finetune", "lora"),
     "encoder": ("finetune",),
     "lora": ("lora",),
 }
@@ -306,7 +306,7 @@ def describe_base(reference: Mapping[str, str]) -> str:
     if "repo_id" in reference:
         revision = reference.get("revision")
         return reference["repo_id"] + (f" at {revision[:12]}" if revision else "")
-    return reference["path"]
+    return reference.get("path", "")
 
 
 def is_fitted(path: Path) -> bool:
@@ -360,10 +360,25 @@ def known_tensor(key: str) -> bool:
     return index.isdigit() and name in QUESTION_TENSORS[group]
 
 
+def is_embedded(reference: Mapping[str, str]) -> bool:
+    """Whether a base reference names a folder inside the fitted model (a
+    relative path: an export's ``weights``)."""
+    return "path" in reference and not Path(reference["path"]).is_absolute()
+
+
 def resolve_base(path: Path, marker: Mapping[str, Any]) -> Path:
-    """The base's folder, or ``BaseModelError`` naming it."""
+    """The base's folder, or ``BaseModelError`` naming it. A relative path is a
+    folder inside the fitted model (an export carries its weights)."""
     reference = marker["base"]
     name = path.name
+    if is_embedded(reference):
+        base = path / reference["path"]
+        if not base.is_dir():
+            raise BaseModelError(
+                f"{name}: its weights folder {reference['path']} is missing (an export "
+                "keeps its base inside it; export the fit again)"
+            )
+        return base
     if "path" in reference:
         base = Path(reference["path"])
         if not base.is_dir():
@@ -465,6 +480,8 @@ class FittedFolder:
         reference = self.marker["base"]
         if "repo_id" in reference:
             return reference["repo_id"].rstrip("/").rsplit("/", 1)[-1]
+        if is_embedded(reference):  # an export's own weights: named after it
+            return f"{self.path.resolve().name}-{self.base.name}"
         return self.base.name
 
 
@@ -539,6 +556,45 @@ def load(path: Path, **options) -> FittedBackend:
     return attach(folder, load_backend(folder.base, **options))
 
 
+def write_files(
+    folder: Path,
+    *,
+    family: str,
+    base: Mapping[str, str],
+    base_fingerprint: str,
+    fit: Fit,
+    tensors: Mapping[str, Any] | None = None,
+    report: Mapping[str, Any] | None = None,
+    extra: Mapping[str, Any] | None = None,
+) -> None:
+    """A fitted model's files into the existing ``folder``: the marker (with
+    ``extra``'s top-level entries, such as an export's origin), the tensors
+    and the report. ``write`` puts them into place safely."""
+    import mlx.core as mx
+
+    marker = {
+        "format": FORMAT,
+        "family": family,
+        "base": dict(base),
+        "fingerprint": base_fingerprint,
+        "fingerprint_algorithm": FINGERPRINT_ALGORITHM,
+        "fit": {
+            "kinds": fit.kinds,
+            "questions": [
+                {"id": q.id, "type": q.type, "options": q.options} for q in fit.questions
+            ],
+            **fit.meta,
+        },
+        **(extra or {}),
+    }
+    (folder / MARKER_FILE).write_text(json.dumps(marker, indent=2, ensure_ascii=False))
+    all_tensors = {**fit.tensors(), **(tensors or {})}
+    if all_tensors:
+        mx.save_safetensors(str(folder / FIT_FILE), all_tensors)
+    if report is not None:
+        (folder / REPORT_FILE).write_text(json.dumps(report, indent=2, ensure_ascii=False))
+
+
 def partial_folder(folder: str | Path) -> Path:
     """Where ``write`` puts ``folder`` before renaming it into place."""
     return _beside(Path(folder), ".partial")
@@ -601,8 +657,6 @@ def write(
     ``.<name>.new``, the folder to ``.<name>.old``, ``.new`` into place. A process
     killed between them leaves both fits on disk, and the next write or load puts
     the new one in place (``recover``)."""
-    import mlx.core as mx
-
     folder = Path(folder)
     recover(folder)
     if folder.exists() and not overwrite:
@@ -612,26 +666,15 @@ def write(
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir()
     try:
-        marker = {
-            "format": FORMAT,
-            "family": family,
-            "base": dict(base),
-            "fingerprint": base_fingerprint,
-            "fingerprint_algorithm": FINGERPRINT_ALGORITHM,
-            "fit": {
-                "kinds": fit.kinds,
-                "questions": [
-                    {"id": q.id, "type": q.type, "options": q.options} for q in fit.questions
-                ],
-                **fit.meta,
-            },
-        }
-        (partial / MARKER_FILE).write_text(json.dumps(marker, indent=2, ensure_ascii=False))
-        all_tensors = {**fit.tensors(), **(tensors or {})}
-        if all_tensors:
-            mx.save_safetensors(str(partial / FIT_FILE), all_tensors)
-        if report is not None:
-            (partial / REPORT_FILE).write_text(json.dumps(report, indent=2, ensure_ascii=False))
+        write_files(
+            partial,
+            family=family,
+            base=base,
+            base_fingerprint=base_fingerprint,
+            fit=fit,
+            tensors=tensors,
+            report=report,
+        )
         if not folder.exists():
             partial.rename(folder)
             return folder
