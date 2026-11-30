@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 import mlx_decision.download as download
 from mlx_decision.cli import app, pick_repo
 from mlx_decision.registry import families, known_models
+from paths import shown
 
 REPOS = {
     "Cloudflare/clef-flash": {"joint_head_config.json": "{}", "config.json": "{}"},
@@ -1047,7 +1048,7 @@ def test_the_first_download_saves_the_folder_and_the_next_one_follows_it(
     terminal.folders.append(tmp_path / "Decision")
     assert invoke("Cloudflare/clef-flash").exit_code == 0
     config = mlx_decision_home / "config.toml"
-    assert config.read_text() == f'models_dir = "{tmp_path / "Decision"}"\n'
+    assert config.read_text() == f'models_dir = "{shown(tmp_path / "Decision")}"\n'
     result = invoke("Cloudflare/clef-flash")
     assert result.exit_code == 0, result.output
     assert terminal.asked == ["folder", "size", "size"]  # asked once
@@ -1119,7 +1120,7 @@ def test_the_first_download_asks_in_a_terminal_and_saves_the_answer(tmp_path, mo
     assert term.wait() == 0, term.text()
     screen = term.text()
     flat = screen.replace("\n", "")  # long lines wrap at the terminal's width
-    assert f'saved models_dir = "{tmp_path / "Decision"}" in {home / "config.toml"}' in flat
+    assert f'saved models_dir = "{shown(tmp_path / "Decision")}" in {home / "config.toml"}' in flat
     assert "try it: mlx-decision chat -m laya" in screen
     assert (tmp_path / "Decision" / "laya" / "rl_agent_config.json").exists()
     config = load(home / "config.toml")

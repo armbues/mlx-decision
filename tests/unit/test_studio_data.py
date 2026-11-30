@@ -13,6 +13,7 @@ from mlx_decision.config import Config
 from mlx_decision.data.format import check_examples
 from mlx_decision.pool import ModelPool, discover
 from mlx_decision.studio import create_studio
+from paths import shown
 
 HERE = "http://127.0.0.1:8000"
 TEAM = {"type": "choice", "instructions": "Which team?",
@@ -61,7 +62,7 @@ def test_a_good_file_is_saved_and_described(studio):
     body = response.json()
     path = studio.workspace / "data" / "tickets.jsonl"
     assert path.read_text() == GOOD and body["path"] == str(path.resolve())
-    assert body["display"] == body["path"]  # outside the home folder: as it is
+    assert body["display"] == shown(body["path"])  # the home folder as ~
     assert body["examples"] == 8
     team, urgent = body["questions"]
     assert team == {
@@ -79,7 +80,8 @@ def test_a_good_file_is_saved_and_described(studio):
     files = listed["files"]
     assert [(f["name"], f["bytes"]) for f in files] == [("tickets", len(GOOD.encode()))]
     # The folder, and the most an upload holds (a larger file is copied there).
-    assert listed["folder"] == str(path.parent.resolve()) == listed["display"]
+    assert listed["folder"] == str(path.parent.resolve())
+    assert listed["display"] == shown(listed["folder"])
     assert listed["upload_limit"] == 200_000
     assert studio.get("/studio/api/data/tickets").json() == body
     # Other tabs hear of it.

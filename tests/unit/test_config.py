@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 from fake_backend import write_model, write_sized_model
 from mlx_decision.cli import app
 from mlx_decision.config import Config, ConfigError, home, load
+from paths import shown
 
 
 def write_config(folder: Path, text: str) -> Path:
@@ -418,7 +419,9 @@ def test_set_models_dir_creates_the_file(tmp_path):
     from mlx_decision.config import set_models_dir
 
     path = tmp_path / "new home" / "config.toml"
-    assert set_models_dir(tmp_path / "Decision", path) == f'models_dir = "{tmp_path / "Decision"}"'
+    assert set_models_dir(tmp_path / "Decision", path) == (
+        f'models_dir = "{shown(tmp_path / "Decision")}"'
+    )
     assert load(path).models_dir == tmp_path / "Decision"
     other = tmp_path / "other.toml"
     assert set_models_dir(None, other) == 'models_dir = "hf-cache"'
@@ -445,7 +448,7 @@ def test_set_models_dir_keeps_the_rest_of_the_file(tmp_path, before, after):
     path.write_text(before)
     folder = tmp_path / "M"
     set_models_dir(folder, path)
-    assert path.read_text() == after.format(v=folder)
+    assert path.read_text() == after.format(v=shown(folder))
 
 
 def test_set_models_dir_quotes_the_value(tmp_path):
@@ -524,7 +527,7 @@ def test_write_key_adds_before_the_first_table_or_at_the_end(tmp_path):
     plain = tmp_path / "plain.toml"
     plain.write_text("port = 1")  # no newline at the end
     write_key("workspace", tmp_path / "ws", plain)
-    assert plain.read_text() == f'port = 1\nworkspace = "{tmp_path / "ws"}"\n'
+    assert plain.read_text() == f'port = 1\nworkspace = "{shown(tmp_path / "ws")}"\n'
     created = tmp_path / "new" / "config.toml"
     assert write_key("default_model", "laya", created) == 'default_model = "laya"'
     assert created.read_text() == 'default_model = "laya"\n'
