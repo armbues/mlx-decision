@@ -84,19 +84,22 @@ on TREC from 100. Under 50 rows, or under 10 for an option, the fit
 warns.
 
 **When LoRA pays.** `lora` (every family but Laya and Julia) adapts the
-network itself where a readout fit only retrains the answer step. On
-images that matters: d3-edge on 37 pet breeds went from 86.2% (readout)
-to 90.2% (LoRA). On text, where the network already reads what the
-answer needs, it lands within a point or two of the readout fit (SST-5:
-52.5 against about 51), at minutes instead of seconds. Its defaults
-(rank 8, learning rate 1e-4, two epochs) came out of a sweep in which
-only the learning rate mattered: above about 3e-4 the fit breaks down.
-It needs an unquantized base. These numbers are d3-edge's and d1-2B's.
-On Clef, pplx, Base Labs, H2O-Lightning and d1 the kind runs but has no
-measurements yet; their models are several times larger, so a fit takes
-correspondingly longer, and a long fit can be stopped and kept
-([Progress, events, cancel](#progress-events-cancel)). Details:
-[Kinds](#kinds).
+network itself where a readout fit only retrains the answer step. It
+pays most on a small model that has to see something new: d3-edge on
+37 pet breeds went from 86.2% (readout) to 90.2% (LoRA). On Clef it
+beat the head fit on SST-5 (60.1% against 58.6%), since Clef's head
+trains with the adapters. On the larger pplx, Base Labs, H2O-Lightning
+and d1 models the readout fit was as good or better, on text and on
+photos, at a half to a fifth of the time, and on pplx flash and d1-3B
+LoRA ended 2 to 2.5 points under the base on SST-5: check a LoRA fit
+against `readout` before keeping it
+([What a fit gains](#what-a-fit-gains)). Its defaults (rank 8,
+learning rate 1e-4, two epochs) came out of a sweep in which only the
+learning rate mattered: above about 3e-4 the fit breaks down. It needs
+an unquantized base. A fit takes minutes on a small model and up to
+almost two hours on the 4B to 9B ones; a long fit can be
+stopped and kept ([Progress, events, cancel](#progress-events-cancel)).
+Details: [Kinds](#kinds).
 
 **More rows than you can label.** A larger model's answers can label
 data for a smaller one, with its probabilities as soft labels. That
@@ -184,6 +187,33 @@ sentiment levels, 2,210 test rows), d3-edge went from 42.5 to 52.5
 accuracy in 2.9 minutes, where a readout fit of the same rows reaches
 about 51.
 
+On the larger families, each LoRA fit ran beside the family's own kind
+on the same rows: those 3,000 SST-5 rows, and 30 photos per breed (1,110)
+from the pets' train split with the one-line state, scored on the same
+1,850 test photos. Default settings, measured on an Apple M2 Ultra
+(60-core GPU, 192 GB). Base → fitted, accuracy / macro-F1 / ECE in
+percent, with each run's time (the scoring before and after included):
+
+| Model | Data | Base | Own kind | LoRA |
+|---|---|---|---|---|
+| clef-flash | SST-5 | 57.7 / 55.2 / 10.8 | head: 58.6 / 56.0 / 6.4, 35 min | 60.1 / 58.2 / 1.3, 73 min |
+| pplx-decider-flash-v1.2 | SST-5 | 60.4 / 59.5 / 13.4 | readout: 60.3 / 56.0 / 3.9, 9 min | 58.5 / 54.1 / 11.3, 22 min |
+| pplx-decider-flash-v1.2 | pets | 79.1 / 77.4 / 13.1 | readout: 92.7 / 92.7 / 2.0, 24 min | 92.3 / 92.3 / 1.9, 100 min |
+| joey-1 | SST-5 | 43.8 / 43.9 / 5.7 | readout: 54.0 / 50.5 / 3.2, 8 min | 54.7 / 47.5 / 2.5, 21 min |
+| joey-1 | pets | 70.5 / 69.1 / 5.4 | readout: 91.2 / 91.3 / 1.7, 16 min | 91.7 / 91.7 / 2.7, 54 min |
+| H2O-Lightning-4B | SST-5 | 61.2 / 59.5 / 2.9 | readout: 61.0 / 57.5 / 4.2, 9 min | 61.2 / 59.5 / 4.2, 46 min |
+| d1-3B | SST-5 | 56.8 / 54.4 / 1.4 | readout: 57.0 / 54.4 / 1.1, 4 min | 54.3 / 52.2 / 2.9, 8 min |
+
+Only Clef gained clearly from LoRA, which trains its head together with
+the adapters: 1.5 points over the head fit, and well calibrated. On
+the photos, these larger models' readout fits already reach 91 to 93%
+from 30 photos per breed, and LoRA lands within half a point of them
+at three to four times the time. On text, joey-1 and H2O-Lightning
+end within a point of their readout fits. pplx flash and d1-3B lost
+2 to 2.5 points against their bases: their dev loss was lowest at the
+first check, a quarter of an epoch in, and the fit stopped there. The
+27B models (Clef 27B, pplx 27B, mammoth-1) have not been measured.
+
 What to expect in general:
 
 - **Julia** gains the most: on TREC its release guesses (16%), and after
@@ -198,8 +228,9 @@ What to expect in general:
 - **d3, GLiDE and d1 LFM3** gain most from `lora` where the network has to
   see something new, such as pet breeds in photos; on text tasks it has
   landed within a point or two of the readout fit, at many times its
-  time. What `lora` gains on the other families that take it (Clef,
-  pplx, Base Labs, H2O-Lightning, d1) is not measured yet.
+  time. On pplx, Base Labs, H2O-Lightning and d1, `lora` did not beat
+  the readout fit, on text or photos; on Clef it did (see the LoRA
+  table above).
 - **Clef** gains little from its head alone (2 to 3 points on entailment).
   Its calibration fit is the useful one: it makes the probabilities
   trustworthy when Clef is overconfident, as on ANLI-R3 (ECE 20.9 → 2.8).
@@ -676,9 +707,8 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
   about 0.12 s per photo on d3-edge and 0.35 s per Doom frame on d1-2B
   per epoch on the M5 Pro above. It needs an unquantized base (a
   quantized copy is refused; fit the model it was converted from, then
-  [export the fit](#exporting-a-lora-fit) quantized). Measured so far on
-  d3-edge and d1-2B only: the other families, and their 27B models in
-  particular, are not.
+  [export the fit](#exporting-a-lora-fit) quantized). The 27B models are
+  not measured.
 
 The trained kinds use cross-entropy with label smoothing 0.1 plus a Brier
 term (against a soft label's distribution: no smoothing); the readout fit
@@ -817,6 +847,12 @@ above (see the table at the top):
   laya about 5 minutes per epoch over 8,600 tweets. `--head-only` is
   several times faster but gains less.
 - Calibration alone: one scoring pass.
+- LoRA, on the M2 Ultra of the LoRA table: per example and epoch about
+  0.1 s for d1-3B, 0.17 s for joey-1, 0.35 to 0.37 s for pplx flash and
+  H2O-Lightning-4B, 0.84 s for clef-flash on SST-5's short reviews;
+  0.85 s per photo for joey-1 and 1.85 s for pplx flash. Dev checks and
+  the scoring before and after come on top: clef-flash's SST-5 run
+  took 73 minutes, 38 of them training (one epoch of 2,700 rows).
 
 A Mac with fewer GPU cores, or an older chip, takes longer: on a base M1,
 expect several times these figures.
@@ -975,8 +1011,11 @@ without the base folder and moves as one folder:
 `run`, `chat`, `server`, `mcp`, `benchmark` and the Studio take an
 export as they take any fitted model. Exported as stored, it gives the
 fitted model's answers exactly; quantized, it differs as a quantized
-copy does, which `training eval -m EXPORT --compare FIT` measures. A fit
-on an export starts from its weights and is written to another folder.
+copy does, which `training eval -m EXPORT --compare FIT` measures. For
+joey-1's SST-5 fit, the 8-bit export differed from the fit by at most
+0.017 per probability (0.001 on average) on the parity set, as an
+8-bit copy of joey-1 differs from joey-1. A fit on an export starts
+from its weights and is written to another folder.
 
 d1 LFM3 and d1 models are exported as stored only (they have no
 quantized form). A fit of another kind is refused: a readout, head or
@@ -1074,8 +1113,8 @@ output that exists (without `overwrite=True`).
 
 - Full fine-tuning of any of the LLM-based families.
 - LoRA on a quantized base, or on the attention and DeltaNet projections.
-- Measurements of LoRA on Clef, pplx, Base Labs, H2O-Lightning and d1
-  (it runs; what it gains and costs there is not measured yet).
+- Measurements of LoRA on the 27B models (Clef 27B, pplx 27B,
+  mammoth-1; it runs where the memory estimate lets it).
 - Resuming a stopped or crashed fit, and exporting a fit that is not a
   LoRA fit.
 - Videos in training data.

@@ -32,8 +32,11 @@ All notable changes to this project are documented here. The format follows
   pplx (v1.1's requests and v1.2's joint requests), Base Labs,
   H2O-Lightning (in the reading it is loaded with) and d1, beside d3,
   GLiDE and d1 LFM3. Clef's adapters train together with its decision
-  head. Built and tested on small test models; what it gains and costs
-  on these families' releases is not measured yet.
+  head. Measured on SST-5 and pet photos against each family's own
+  kind: Clef flash gains 1.5 points over its head fit; on pplx flash,
+  joey-1, H2O-Lightning-4B and d1-3B the readout fit is as good or
+  better at a fraction of the time (`docs/TRAINING.md`, "What a fit
+  gains"). The 27B models are not measured.
 - A LoRA fit checks its dev loss four times an epoch, keeps the best
   check and stops early after two worse ones in a row. Stopped (the
   first Ctrl-C, Stop in the Studio, `fit(stop=...)` in Python) once it
