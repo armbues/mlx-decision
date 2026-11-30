@@ -9,9 +9,7 @@ not estimated: it depends on the Mac's chip far more than on anything known
 before loading.
 """
 
-import functools
 import json
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +17,7 @@ from typing import Any
 
 from ..data.format import Example, Splits
 from ..errors import DecisionError
+from ..machine import gpu_has_nax
 from ..memory import required_bytes
 from ..state_images import lift_images
 
@@ -251,26 +250,6 @@ def lora_parameters(path: Path, rank: int = LORA_RANK) -> int:
     each ``rank`` by inputs plus outputs)."""
     hidden, width, layers = lora_sizes(path)
     return layers * 3 * rank * (hidden + width)
-
-
-@functools.cache
-def gpu_has_nax() -> bool:
-    """Whether this Mac's GPU runs the gated delta rule's chunked backward (MLX's
-    own test); not when the GPU or the macOS version cannot be read."""
-    import platform
-
-    import mlx.core as mx
-
-    try:
-        info = mx.device_info() if hasattr(mx, "device_info") else mx.metal.device_info()
-        architecture = str(info["architecture"])
-        version = tuple(int(part) for part in platform.mac_ver()[0].split(".")[:2])
-    except (KeyError, RuntimeError, ValueError):
-        return False
-    found = re.fullmatch(r"applegpu_g(\d+)([a-z]*)", architecture)
-    if found is None or version < (26, 2):
-        return False
-    return int(found[1]) >= (18 if architecture.endswith("p") else 17)
 
 
 def delta_state_bytes(path: Path) -> int:

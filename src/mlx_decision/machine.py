@@ -4,13 +4,33 @@ Every value comes from a probe that may fail (an older macOS, a sandbox);
 a value that cannot be read is None, never an error.
 """
 
+import functools
 import json
 import platform
+import re
 import subprocess
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
 TIMEOUT_S = 10
+
+
+@functools.cache
+def gpu_has_nax() -> bool:
+    """Whether this Mac's GPU runs the gated delta rule's chunked backward (MLX's
+    own test); not when the GPU or the macOS version cannot be read."""
+    import mlx.core as mx
+
+    try:
+        info = mx.device_info() if hasattr(mx, "device_info") else mx.metal.device_info()
+        architecture = str(info["architecture"])
+        version = tuple(int(part) for part in platform.mac_ver()[0].split(".")[:2])
+    except (KeyError, RuntimeError, ValueError):
+        return False
+    found = re.fullmatch(r"applegpu_g(\d+)([a-z]*)", architecture)
+    if found is None or version < (26, 2):
+        return False
+    return int(found[1]) >= (18 if architecture.endswith("p") else 17)
 
 
 def _command(*args: str) -> str | None:

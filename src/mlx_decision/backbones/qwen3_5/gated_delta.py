@@ -5,7 +5,7 @@
 # under the MIT License. See LICENSES/mlx-lm-MIT.txt.
 #
 # Added for mlx-decision: ``gated_delta_training``, the rule through MLX's
-# differentiable chunked op, for training.
+# differentiable chunked op, for training; in spans on GPUs without NAX.
 
 import os
 from functools import partial
@@ -14,12 +14,22 @@ from typing import Optional, Tuple
 import mlx.core as mx
 import mlx.nn as nn
 
+from ...machine import gpu_has_nax
+
 # For the shapes it supports, the packed kernel is bitwise-identical by
 # construction to an explicit-tree comparator kernel that the tests pin it
 # against (see _make_gated_delta_packed_kernel). Every other shape (masks,
 # vector gates, Dk != 128) and the MLX_GDN_PACKED=0 kill-switch use the
 # original simd_sum kernels, unchanged.
 _ENABLE_GDN_PACKED = os.environ.get("MLX_GDN_PACKED", "1") != "0"
+
+# Without NAX (M1 to M4, or macOS before 26.2) MLX runs the rule's backward
+# token by token, one GPU command for the whole pass. On a long pass (a large
+# photo is 5,000 tokens for joey-1) that command runs longer than macOS allows
+# while a display is on, and the fit fails ("Impacting Interactivity"). There
+# training runs the rule in spans of this many tokens, each span starting from
+# the state the one before left: the same rule, one shorter command a span.
+TRAINING_SPAN = 1024
 
 
 @partial(mx.compile, shapeless=True)
@@ -667,12 +677,23 @@ def gated_delta_training(
     """The gated delta rule as ``gated_delta_update`` computes it (no mask, beta
     in [0, 1]), through ``mx.fast.gated_delta_update``: chunked and
     differentiable, so a training pass costs about what the kernel does
-    (the per-token ops path is many times slower in the backward pass)."""
+    (the per-token ops path is many times slower in the backward pass); in
+    spans of ``TRAINING_SPAN`` tokens on a GPU without NAX."""
     beta = mx.sigmoid(b)
     g = compute_g(A_log, a, dt_bias)
     if state is None:
         B, _, _, Dk = q.shape
         Hv, Dv = v.shape[-2:]
         state = mx.zeros((B, Hv, Dv, Dk), dtype=mx.float32)
-    y, state = mx.fast.gated_delta_update(q, k, v, g, beta, state)
-    return y, state
+    length = q.shape[1]
+    span = length if gpu_has_nax() else TRAINING_SPAN
+    if length <= span:
+        return mx.fast.gated_delta_update(q, k, v, g, beta, state)
+    outputs = []
+    for start in range(0, length, span):
+        part = slice(start, start + span)
+        y, state = mx.fast.gated_delta_update(
+            q[:, part], k[:, part], v[:, part], g[:, part], beta[:, part], state
+        )
+        outputs.append(y)
+    return mx.concatenate(outputs, axis=1), state

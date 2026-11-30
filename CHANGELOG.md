@@ -90,6 +90,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- On M1 to M4 Macs, a LoRA fit on a family with DeltaNet layers (pplx,
+  d3, GLiDE, Base Labs, H2O-Lightning, Clef) no longer fails with a Metal
+  error ("Impacting Interactivity") on a long example, such as a large
+  photo, which is about 5,000 tokens for joey-1. These GPUs train the
+  layers token by token in one GPU command, which macOS stops when it
+  runs too long while a display is on. Training there now runs them in
+  spans of 1,024 tokens, with the same results.
+
 - A pplx or d3 folder whose `decision_config.json` has settings their
   code does not apply (another prompt format, a layer loop, another
   runtime's options) is refused with those settings named, instead of
