@@ -145,7 +145,10 @@ to them in minutes, on the Mac it runs on, and `training eval` compares
 it with its base. The result is a small folder that loads like any
 model. On TREC, a fit takes d1-3B from 86.6% to 96.4% in 4 minutes on
 an M5 Pro; a LoRA fit takes d3-edge from 30% to 90% on photos of 37 pet
-breeds in 17 minutes. `training label` lets a larger model's answers
+breeds in 17 minutes. LoRA works on every family but Laya and Julia;
+it pays most on a small model that has to see something new, and on
+Clef, and `convert` turns a LoRA fit into a standalone model, quantized
+if asked. `training label` lets a larger model's answers
 label data for a smaller one. In the Studio, the Datasets and Training
 pages do the same without the command line.
 [Choosing a fit](https://github.com/armbues/mlx-decision/blob/main/docs/TRAINING.md#choosing-a-fit)
