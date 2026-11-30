@@ -36,7 +36,8 @@ All notable changes to this project are documented here. The format follows
   kind: Clef flash gains 1.5 points over its head fit; on pplx flash,
   joey-1, H2O-Lightning-4B and d1-3B the readout fit is as good or
   better at a fraction of the time (`docs/TRAINING.md`, "What a fit
-  gains"). The 27B models are not measured.
+  gains"). On the 27B models (Clef 27B, pplx v1.2 27B, mammoth-1) only
+  the memory is measured: 57 to 79 GB in bf16, a 96 or 128 GB Mac.
 - A LoRA fit checks its dev loss four times an epoch, keeps the best
   check and stops early after two worse ones in a row. Stopped (the
   first Ctrl-C, Stop in the Studio, `fit(stop=...)` in Python) once it

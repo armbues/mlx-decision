@@ -214,7 +214,8 @@ at three to four times the time. On text, joey-1 and H2O-Lightning
 end within a point of their readout fits. pplx flash and d1-3B lost
 2 to 2.5 points against their bases: their dev loss was lowest at the
 first check, a quarter of an epoch in, and the fit stopped there. The
-27B models (Clef 27B, pplx 27B, mammoth-1) have not been measured.
+27B models (Clef 27B, pplx 27B, mammoth-1) have been measured for
+memory only ([Memory and time](#memory-and-time)).
 
 Peak memory of these runs, as `training fit` estimated it on the M2
 Ultra (which, without the M5's matrix units, also counts the DeltaNet
@@ -716,8 +717,8 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
   about 0.12 s per photo on d3-edge and 0.35 s per Doom frame on d1-2B
   per epoch on the M5 Pro above. It needs an unquantized base (a
   quantized copy is refused; fit the model it was converted from, then
-  [export the fit](#exporting-a-lora-fit) quantized). The 27B models are
-  not measured.
+  [export the fit](#exporting-a-lora-fit) quantized). On the 27B models
+  only its memory is measured.
 
 The trained kinds use cross-entropy with label smoothing 0.1 plus a Brier
 term (against a soft label's distribution: no smoothing); the readout fit
@@ -807,8 +808,8 @@ which it keeps for the run (about 0.3 MB per pet photo on d3-edge,
 1.2 MB per Doom frame on d1-2B). On an M1 to M4 Mac, the families with
 DeltaNet layers (every LoRA family but d1 and d1 LFM3) need more to
 train: MLX keeps a state for every token of the step there, about 1 MB
-a token on d3-edge and 2 MB on the 9B models, so a full batch of text
-can add 4 to 8 GB; from the M5 on it does not. The estimate before
+a token on d3-edge, 2 MB on the 9B models and 3 MB on the 27B ones, so
+a full batch of text can add 4 to 13 GB; from the M5 on it does not. The estimate before
 loading guesses the tokens from the text's length; once the examples
 are tokenized, the fit checks its memory again with the real count and
 stops before the first step if the run does not fit. Measured on an
@@ -816,6 +817,21 @@ M2 Ultra with 64 examples, the estimate was 5 to 30% above the peak
 for pplx flash, joey-1, elephant-1, H2O-Lightning-4B, Clef flash,
 d1-3B and d3-edge on text, and on photos for all but d3-edge (8%
 under).
+
+The 27B models fit LoRA in bf16 on a large Mac. Measured the same way
+(64 examples, on the M2 Ultra), estimated and measured peak:
+
+| Model | Text | Photos | Smallest Mac (text / photos) |
+|---|---|---|---|
+| Clef 27B | 93.2 / 78.6 GB | 70.9 / 66.4 GB | 128 GB (at the edge) / 96 GB |
+| pplx v1.2 27B | 75.7 / 64.9 GB | 64.0 / 56.9 GB | 128 GB / 96 GB |
+| mammoth-1 | 81.9 / 69.2 GB | 67.0 / 59.2 GB | 128 GB / 96 GB |
+
+The weights take 51 to 55 GB of that. On an M5 the estimate is lower
+by the DeltaNet state, 8 to 12 GB for these text runs. More photos than
+these 64 add the vision tower's rows of each photo, which the fit keeps
+for the run. Training on these photos took 9 to 14 s per photo and
+epoch, on SST-5's short reviews 1.9 to 3 s per review. What LoRA gains on the 27B models is not measured.
 
 Peak memory of the `auto` runs, estimated by `training fit` for these
 datasets (measured, where the run above was made), and the smallest Mac
@@ -1122,8 +1138,8 @@ output that exists (without `overwrite=True`).
 
 - Full fine-tuning of any of the LLM-based families.
 - LoRA on a quantized base, or on the attention and DeltaNet projections.
-- Measurements of LoRA on the 27B models (Clef 27B, pplx 27B,
-  mammoth-1; it runs where the memory estimate lets it).
+- Measurements of what LoRA gains on the 27B models (Clef 27B, pplx
+  27B, mammoth-1; their memory is measured).
 - Resuming a stopped or crashed fit, and exporting a fit that is not a
   LoRA fit.
 - Videos in training data.
