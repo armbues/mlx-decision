@@ -204,8 +204,10 @@ percent, with each run's time (the scoring before and after included):
 | H2O-Lightning-4B | SST-5 | 61.2 / 59.5 / 2.9 | readout: 61.0 / 57.5 / 4.2, 9 min | 61.2 / 59.5 / 4.2, 46 min |
 | d1-3B | SST-5 | 56.8 / 54.4 / 1.4 | readout: 57.0 / 54.4 / 1.1, 4 min | 54.3 / 52.2 / 2.9, 8 min |
 
-Only Clef gained clearly from LoRA, which trains its head together with
-the adapters: 1.5 points over the head fit, and well calibrated. On
+An accuracy here has a standard error of about 1 point on SST-5's
+2,210 rows and 0.6 to 1 on the 1,850 photos. Only Clef, whose head trains
+together with the adapters, gained from LoRA by more than that: 1.5
+points over the head fit, and well calibrated. On
 the photos, these larger models' readout fits already reach 91 to 93%
 from 30 photos per breed, and LoRA lands within half a point of them
 at three to four times the time. On text, joey-1 and H2O-Lightning
@@ -213,6 +215,13 @@ end within a point of their readout fits. pplx flash and d1-3B lost
 2 to 2.5 points against their bases: their dev loss was lowest at the
 first check, a quarter of an epoch in, and the fit stopped there. The
 27B models (Clef 27B, pplx 27B, mammoth-1) have not been measured.
+
+Peak memory of these runs, as `training fit` estimated it on the M2
+Ultra (which, without the M5's matrix units, also counts the DeltaNet
+layers' training state; see [Memory and time](#memory-and-time)): LoRA
+40.4 GB for clef-flash, 19.1 GB for pplx flash (18.6 on photos), 19.7
+GB for H2O-Lightning-4B, 12.3 GB for joey-1 (21.7 on photos) and 9.9 GB
+for d1-3B; Clef's head fit 24.2 GB and the readout fits 6 to 11 GB.
 
 What to expect in general:
 
