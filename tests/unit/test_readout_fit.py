@@ -37,6 +37,7 @@ WRITERS = {
     "pplx": write_pplx,
     "pplx-v1.2": lambda folder: write_pplx(folder, joint="flash"),
     "pplx-v1.3": lambda folder: write_pplx(folder, joint="flash", version="1.3"),
+    "d3-prefix-bidir": lambda folder: write_d3(folder, prefix_bidir=True),
     "d3": write_d3,
     "glide": write_glide,
     "glide-9b": lambda folder: write_glide(folder, "9b"),  # with its midloop

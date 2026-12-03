@@ -7,7 +7,7 @@ import pytest
 import mlx_decision
 from mlx_decision.models.readout import Features, Readout, option_logits, read_out
 from mlx_decision.types import parse_request
-from tiny_models import write_baselabs, write_d1, write_d1lfm3, write_h2o, write_pplx
+from tiny_models import write_baselabs, write_d1, write_d1lfm3, write_d3, write_h2o, write_pplx
 
 QUESTIONS = {
     "team": {
@@ -27,6 +27,7 @@ WRITERS = {
     "pplx": write_pplx,
     "pplx-v1.2": lambda folder: write_pplx(folder, joint="flash"),
     "pplx-v1.3": lambda folder: write_pplx(folder, joint="flash", version="1.3"),
+    "d3-prefix-bidir": lambda folder: write_d3(folder, prefix_bidir=True),
 }
 
 

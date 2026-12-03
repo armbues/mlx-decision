@@ -33,6 +33,7 @@ WRITERS = {
     "pplx-joint-27b": lambda folder: write_pplx(folder, joint="27b"),
     "pplx-joint-flash": lambda folder: write_pplx(folder, joint="flash"),
     "pplx-v1.3-flash": lambda folder: write_pplx(folder, joint="flash", version="1.3"),
+    "d3-prefix-bidir": lambda folder: write_d3(folder, prefix_bidir=True),
     "d3": write_d3,
     "baselabs-elephant": lambda folder: write_baselabs(folder, shape="elephant"),
     "baselabs-mammoth": lambda folder: write_baselabs(folder, shape="mammoth"),
@@ -426,10 +427,12 @@ def test_the_lora_estimate_counts_adapters_the_largest_step_and_kept_images(
     for example in examples[:2]:
         passes = model.backend.training_passes(model.check(example.request))
         frozen = passes[0].frozen
-        # The vision tower's rows: after the head's inputs, the prefix length or
-        # the set. Clef's count holds the image's start and end tokens too.
+        # The vision tower's rows: after the head's inputs, the prefix length
+        # (Base Labs, d3's prefix_bidir) or the set. Clef's count holds the
+        # image's start and end tokens too.
         family = model.backend.family
-        rows = frozen[1] if family in ("clef", "baselabs", "d1lfm3") else frozen[0]
+        after = family in ("clef", "baselabs", "d1lfm3") or isinstance(frozen[0], int)
+        rows = frozen[1] if after else frozen[0]
         assert count(example.request["images"][0]) == rows.shape[0] + 2 * (family == "clef")
     splits = training_splits(examples, holdout=0.2)
     longest, kept = plan.lora_tokens(splits.fit + splits.dev, base, {})

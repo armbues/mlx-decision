@@ -33,7 +33,6 @@ from pathlib import Path
 
 import mlx.core as mx
 
-from ...backbones.qwen3_5.cache import repeat_cache
 from ...backbones.qwen3_5.load import has_vision_weights, load_text_model
 from ...backbones.qwen3_5.tokenizer import load_tokenizer
 from ...backend import BackendOutput, Capabilities, TrainingPass
@@ -41,7 +40,6 @@ from ...errors import DecisionError
 from ...types import Request
 from ..prefix import DEFAULT_PREFIX_CACHE_GB, PrefixCache, prefix_key
 from ..qwen import (
-    IMAGE_PAD,
     adapter_targets,
     count_image_tokens,
     decoder_layer,
@@ -51,12 +49,17 @@ from ..qwen import (
     image_pixel_limit,
     load_fit_adapters,
     open_images,
-    place_images,
     precision,
     prepare,
-    text_hidden,
 )
 from ..readout import Features, Readout, pick, read_out, singletons
+from ..state_once import (
+    continued,
+    first_block_hidden,
+    later_positions,
+    question_batches,
+    state_cache,
+)
 from .config import check_config
 from .prompt import CODES, IMAGE_MARKERS, layout, options, render_question
 
@@ -295,15 +298,13 @@ class BaseLabsBackend:
             key = prefix_key(prefix, prepared)
             if (entry := self.prefix_cache.get(key)) is not None:
                 return entry.cache
-        cache = self.backbone.make_cache()
         if prepared:
             embeddings, positions = image_inputs(
                 self.backbone, self.load_vision(), self.tokenizer, prefix, prepared
             )
-            self.backbone(mx.array(prefix)[None], embeddings[None], positions, cache=cache)
+            cache = state_cache(self.backbone, prefix, embeddings, positions)
         else:
-            self.backbone(mx.array(prefix)[None], cache=cache)
-        mx.eval([c.state for c in cache])
+            cache = state_cache(self.backbone, prefix)
         if key is not None:
             self.prefix_cache.put(key, cache)
         return cache
@@ -311,17 +312,7 @@ class BaseLabsBackend:
     def batches(self, prefix: int, encoded: list[Encoded]) -> list[list[int]]:
         """The questions (by index, in order) in batches of at most ``BATCH_TOKENS``
         tokens (rows times the prefix and the longest question); at least one per batch."""
-        batches: list[list[int]] = []
-        width = 0
-        for index, question in enumerate(encoded):
-            wider = max(width, len(question.suffix))
-            if batches and (len(batches[-1]) + 1) * (prefix + wider) <= BATCH_TOKENS:
-                batches[-1].append(index)
-                width = wider
-            else:
-                batches.append([index])
-                width = len(question.suffix)
-        return batches
+        return question_batches(prefix, [len(q.suffix) for q in encoded], BATCH_TOKENS)
 
     def last_hidden(
         self, prefix: list[int], encoded: list[Encoded], images: Images | None = None
@@ -332,31 +323,13 @@ class BaseLabsBackend:
         cache = self.prefix_state(prefix, images)
         after = None
         if images is not None and images.prepared:
-            from ...backbones.qwen3_5.positions import position_ids
-
-            pad = self.tokenizer.token_to_id(IMAGE_PAD)
             grids = [image.grid for image in images.prepared]
             widest = max(len(question.suffix) for question in encoded)
-            # The questions are text: the same positions for every row.
-            full = prefix + [0] * widest
-            after = position_ids(full, pad, grids, images.merge_size)[:, :, len(prefix) :]
-        hidden: list[mx.array] = [None] * len(encoded)
-        for batch in self.batches(len(prefix), encoded):
-            rows = [encoded[index].suffix for index in batch]
-            width = max(len(row) for row in rows)
-            ids = mx.array([row + [0] * (width - len(row)) for row in rows])
-            padded = any(len(row) < width for row in rows)
-            lengths = mx.array([len(row) for row in rows]) if padded else None
-            positions = None
-            if after is not None:
-                positions = mx.broadcast_to(after[:, :, :width], (3, len(rows), width))
-            states = self.backbone(
-                ids, None, positions, cache=repeat_cache(cache, len(rows)), lengths=lengths
-            )
-            for row, index in enumerate(batch):
-                hidden[index] = states[row, len(rows[row]) - 1].astype(mx.float32)
-            mx.eval([hidden[index] for index in batch])
-        return hidden
+            after = later_positions(self.tokenizer, prefix, grids, images.merge_size, widest)
+        suffixes = [question.suffix for question in encoded]
+        return continued(
+            self.backbone, cache, len(prefix), suffixes, self.batches(len(prefix), encoded), after
+        )
 
     def passes(self, request: Request) -> tuple[list[int], list[Encoded], list[mx.array]]:
         # Image sizes come from the file headers, so the input limit is checked
@@ -411,28 +384,8 @@ class BaseLabsBackend:
         """Each pass's hidden state at its last token (``[1, width]``, float32): a
         pass with images alone, text passes as one right-padded batch, every
         row's prefix its first block."""
-        if any(p.images for p in passes):
-            if len(passes) != 1:
-                raise ValueError("a pass with images runs alone")
-            (single,) = passes
-            block, features, grids = single.frozen
-            merge = self.load_vision().args.spatial_merge_size
-            embeddings, positions = place_images(
-                self.backbone, self.tokenizer, single.tokens, features, grids, merge
-            )
-            hidden = self.backbone(
-                mx.array(single.tokens)[None],
-                embeddings[None],
-                positions,
-                first_block=mx.array([block]),
-            )
-            return [hidden[0, -1:].astype(mx.float32)]
-        hidden = text_hidden(
-            self.backbone, [p.tokens for p in passes], [p.frozen[0] for p in passes]
-        )
-        return [
-            hidden[row, p.length - 1 : p.length].astype(mx.float32) for row, p in enumerate(passes)
-        ]
+        vision = self.load_vision() if any(p.images for p in passes) else None
+        return first_block_hidden(self.backbone, self.tokenizer, vision, passes)
 
     def question_features(self, question: Encoded, hidden: mx.array) -> Features:
         count = len(question.option_ids)

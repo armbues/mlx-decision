@@ -387,11 +387,14 @@ D3_FILES = (
 )
 
 
-def write_d3(folder: Path, seed: int = 0, files_from: Path | None = None) -> Path:
+def write_d3(
+    folder: Path, seed: int = 0, files_from: Path | None = None, prefix_bidir: bool = False
+) -> Path:
     """A d3 release folder: pplx's layout (the same names, shards and readout),
     with ``files_from`` (a release folder) supplying the tokenizer, processors
     and decision config. Without it the folder gets pplx's word-level
-    tokenizer and a decision config naming d3's prompt."""
+    tokenizer and a decision config naming d3's prompt; ``prefix_bidir``
+    sets d3.1-nano's attention mode in it."""
     import shutil
 
     write_pplx(folder, seed)
@@ -401,6 +404,8 @@ def write_d3(folder: Path, seed: int = 0, files_from: Path | None = None) -> Pat
     else:
         config = json.loads((folder / "decision_config.json").read_text())
         config |= {"format_id": "d3-code-readout-v1", "prompt": "d3", "temperature": 1.0}
+        if prefix_bidir:
+            config["attention_mode"] = "prefix_bidir"
         (folder / "decision_config.json").write_text(json.dumps(config, indent=2) + "\n")
     return folder
 

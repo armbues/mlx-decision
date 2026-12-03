@@ -325,14 +325,17 @@ class LetterBackend:
         return read_out(Features([], hidden, rows, singletons(count), self.temperature))
 
 
-def read_decision_config(path: Path, formats=(1,)) -> tuple[list[str], float, bool]:
+def read_decision_config(
+    path: Path, formats=(1,), modes: dict[str, bool] = ATTENTION_MODES
+) -> tuple[list[str], float, bool]:
     """Answer codes, temperature and whether attention is causal, from
-    ``decision_config.json``, whose format must be one of ``formats``."""
+    ``decision_config.json``, whose format must be one of ``formats`` and
+    attention mode one of ``modes`` (mode -> causal)."""
     config = json.loads((path / "decision_config.json").read_text())
     if config.get("format_version") not in formats:
         raise ValueError(f"{path}: unsupported decision config format")
     mode = config.get("attention_mode", "causal")
-    if mode not in ATTENTION_MODES:
+    if mode not in modes:
         raise ValueError(f"{path}: unknown attention mode {mode!r}")
     if config.get("pooling", "last") != "last":
         raise ValueError(f"{path}: only last-token pooling is supported")
@@ -343,7 +346,7 @@ def read_decision_config(path: Path, formats=(1,)) -> tuple[list[str], float, bo
     codes = config.get("codes")
     if not isinstance(codes, list) or not codes or not all(isinstance(c, str) for c in codes):
         raise ValueError(f"{path}: decision_config.json has no answer codes")
-    return codes, float(temperature), ATTENTION_MODES[mode]
+    return codes, float(temperature), modes[mode]
 
 
 def weight_files(path: Path, options: dict) -> list[tuple[Path, None]]:
@@ -380,12 +383,14 @@ def _check_input_limit(preset: Preset, max_input_tokens: int | None) -> None:
         raise ValueError(f"max_input_tokens must be between 1 and {limit}")
 
 
-def capabilities(path: Path, preset: Preset, options: dict, formats=(1,)) -> Capabilities:
+def capabilities(
+    path: Path, preset: Preset, options: dict, formats=(1,), modes=ATTENTION_MODES
+) -> Capabilities:
     """What ``load(path, preset, **options)`` gives the backend, from the folder's
     config files."""
     max_input_tokens = options.get("max_input_tokens")
     _check_input_limit(preset, max_input_tokens)
-    codes, _, _ = read_decision_config(path, formats)
+    codes, _, _ = read_decision_config(path, formats, modes)
     result = _capabilities(
         preset,
         codes,
@@ -408,6 +413,7 @@ def load(
     formats=(1,),
     required: tuple[str, ...] = (),
     fit_weights: Path | None = None,
+    modes: dict[str, bool] = ATTENTION_MODES,
     **extra,
 ) -> LetterBackend:
     """Load a letter-readout model from a release folder or a converted copy.
@@ -417,7 +423,8 @@ def load(
     ``vision=True`` loads the vision tower now, not with the first image.
     ``max_image_pixels`` lowers the preset's image maximum. ``backend`` is
     the class to make, given ``extra`` as keywords; ``formats`` the
-    decision config formats it reads; ``required`` more files it needs.
+    decision config formats it reads, ``modes`` the attention modes
+    (mode -> causal); ``required`` more files it needs.
     ``fit_weights`` is a LoRA fit's ``fit.safetensors``: its adapters are
     fused into the backbone's weights (applied unfused when they are
     quantized).
@@ -429,7 +436,7 @@ def load(
             raise FileNotFoundError(f"{path}: {name} is missing")
     if not any(path.glob("model*.safetensors")):
         raise FileNotFoundError(f"{path}: no model*.safetensors weights")
-    codes, temperature, causal = read_decision_config(path, formats)
+    codes, temperature, causal = read_decision_config(path, formats, modes)
     readout = mx.load(str(path / "readout.safetensors"))["weight"]
     if readout.shape[0] < len(codes):
         raise ValueError(f"{path}: the readout has fewer rows than answer codes")

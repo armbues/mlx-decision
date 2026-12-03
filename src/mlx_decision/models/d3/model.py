@@ -1,11 +1,17 @@
-"""The d3 backend: the letter-readout backend with d3's prompt and limits."""
+"""The d3 backend: the letter-readout backend with d3's prompt and limits.
 
+d3.1-nano's attention mode, ``prefix_bidir``, reads a request's state once
+and continues every question from it (``prefix_bidir.PrefixBidirBackend``).
+"""
+
+import json
 from pathlib import Path
 
 from ...backend import Capabilities
-from ..letter import LetterBackend, Preset
+from ..letter import ATTENTION_MODES, LetterBackend, Preset
 from ..letter import capabilities as letter_capabilities
 from ..letter import load as load_letter
+from .prefix_bidir import PrefixBidirBackend
 from .prompt import describe, options, render
 
 # The release sets no limit; longer input is refused, never cut. By default
@@ -33,9 +39,19 @@ PRESET = Preset(
 )
 
 
+# The modes the releases use (mode -> causal): ``prefix_bidir``'s
+# full-attention layers are non-causal within a block.
+MODES = {**ATTENTION_MODES, "prefix_bidir": False}
+
+
+def attention_mode(path: Path) -> str:
+    config = json.loads((path / "decision_config.json").read_text())
+    return config.get("attention_mode", "causal")
+
+
 def capabilities(path: Path, options: dict) -> Capabilities:
     """What ``load(path, **options)`` gives the backend, from the folder's config files."""
-    return letter_capabilities(path, PRESET, options)
+    return letter_capabilities(path, PRESET, options, modes=MODES)
 
 
 def load(
@@ -51,10 +67,19 @@ def load(
     32,768, at most 262,144, the backbone's context); longer input is
     refused, not cut. ``vision=True`` loads the vision tower now, not with the first
     image. Images are resized to the release's bounds (at most 1.6 MP);
+    a ``prefix_bidir`` model (d3.1-nano) reads the state once per request;
     ``max_image_pixels`` lowers the maximum. ``fit_weights`` is a LoRA fit's
     ``fit.safetensors``: its adapters are fused into the backbone's weights
     (applied unfused when they are quantized).
     """
+    backend = PrefixBidirBackend if attention_mode(path) == "prefix_bidir" else LetterBackend
     return load_letter(
-        path, PRESET, max_input_tokens, vision, max_image_pixels, fit_weights=fit_weights
+        path,
+        PRESET,
+        max_input_tokens,
+        vision,
+        max_image_pixels,
+        backend=backend,
+        fit_weights=fit_weights,
+        modes=MODES,
     )
