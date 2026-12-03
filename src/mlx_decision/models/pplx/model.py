@@ -24,11 +24,14 @@ from .prompt import describe, options, render
 # The release's limit per question's sequence; longer input is refused, as
 # its code does, never cut.
 MAX_INPUT_TOKENS = 8192
-# The pixel bounds the release's code sets on its image processor (whatever
-# processor_config.json says): at least 256 x 256, at most 512 x 512 pixels
-# worth, so an image becomes 64 to 256 tokens.
+# The pixel bounds the release's code sets on its image processor: at least
+# 256 x 256, at most its ``max_image_pixels``, 2048 x 2048 pixels worth by
+# default (512 x 512 until its 2026-10-09 change), so an image becomes 64 to
+# 4,096 tokens.
 MIN_IMAGE_PIXELS = 65536
-MAX_IMAGE_PIXELS = 262144
+MAX_IMAGE_PIXELS = 4194304
+# v1.2's image maximum when its decision config names none, as its release.
+JOINT_DEFAULT_IMAGE_PIXELS = 262144
 
 PRESET = Preset(
     render=render,
@@ -78,7 +81,7 @@ def is_chunked(path: Path) -> bool:
 def joint_preset(path: Path) -> Preset:
     """The v1.2 preset with the folder's image maximum."""
     config = json.loads((path / "decision_config.json").read_text())
-    max_pixels = config.get("max_pixels") or MAX_IMAGE_PIXELS
+    max_pixels = config.get("max_pixels") or JOINT_DEFAULT_IMAGE_PIXELS
     if not isinstance(max_pixels, int) or max_pixels < MIN_IMAGE_PIXELS:
         raise ValueError(
             f"{path}: max_pixels must be a whole number of at least {MIN_IMAGE_PIXELS}"
@@ -122,8 +125,9 @@ def load(
     """Load pplx-decider from a release folder or a converted copy.
 
     v1.1: ``max_input_tokens`` lowers the limit per question's sequence
-    (default and maximum 8,192, the release's); images become 64 to 256
-    tokens each. v1.2: the limit per sequence (default 32,768, at most
+    (default and maximum 8,192, the release's); images up to 2048 x 2048
+    pixels worth (64 to 4,096 tokens each), ``max_image_pixels`` lowers it.
+    v1.2: the limit per sequence (default 32,768, at most
     262,144); a request over it is answered in chunks of its questions, a
     question that does not fit alone is refused. v1.3: the same limit per
     question's sequence, a question over it refused. v1.2 and v1.3: images

@@ -244,7 +244,8 @@ pplx-decider-v1.1-27b, the earlier version, still loads (by repo id,
 or a folder or converted copy) and answers with its own prompt: every
 question as its own sequence with the whole state and its images, so its
 input limit, 8,192 tokens, applies per question (it can be lowered, not
-raised); images take 64 to 256 tokens each. Its copies have the 27B's
+raised); images take 64 to 4,096 tokens each (up to 2048 x 2048
+pixels worth, as its release since 2026-10-09; 256 before). Its copies have the 27B's
 sizes above (8-bit: 29.1 GB peak memory at 7,350 tokens). One question
 about a 250-token state takes 0.83 s (8-bit); five questions take five
 times as long (4,000-token state: 9.5 s for one question, 49 s for

@@ -154,15 +154,16 @@ def png(width: int, height: int) -> bytes:
     return buffer.getvalue()
 
 
-def test_images_take_64_to_256_tokens_each(model):
+def test_images_take_64_to_4096_tokens_each(model):
+    """256 x 256 to 2048 x 2048 pixels worth, as the release since 2026-10-09."""
     question = {"refund": QUESTIONS["refund"]}
     plain = model.decide("please", question).usage.input_tokens
     small = model.decide("please", question, images=[png(10, 10)]).usage.input_tokens
-    large = model.decide("please", question, images=[png(2000, 1000)]).usage.input_tokens
-    both = model.decide("please", question, images=[png(10, 10), png(2000, 1000)])
+    large = model.decide("please", question, images=[png(4000, 2000)]).usage.input_tokens
+    both = model.decide("please", question, images=[png(10, 10), png(4000, 2000)])
     # Each image adds its pad tokens plus the start and end markers.
     assert small - plain == 64 + 2
-    assert 200 < large - plain - 2 <= 256
+    assert 3800 < large - plain - 2 <= 4096
     assert both.usage.input_tokens - plain == (small - plain) + (large - plain)
 
 

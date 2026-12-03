@@ -53,8 +53,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PARITY = ROOT / "tests" / "parity"
 RELEASES = {
-    "27b": ("perplexity-ai/pplx-decider-v1.2", "cce0f3f80033e9d89d80831d5281fd72124aacce"),
-    "flash": ("perplexity-ai/pplx-decider-flash-v1.2", "9ff7cf9838e59df461c276b7699d56b244d2af58"),
+    "27b": ("perplexity-ai/pplx-decider-v1.2", "9ae201ab9bf1314b805c19ac4e8d58edcae41a0a"),
+    "flash": ("perplexity-ai/pplx-decider-flash-v1.2", "281b36bf3a1107754a1c9ad5ae30851ac83579c3"),
 }
 MAX_INPUT_TOKENS = 32768
 TINY_TOKENS = 2048

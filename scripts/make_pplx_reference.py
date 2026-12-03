@@ -22,8 +22,8 @@ count and a SHA-256 of the token ids (the real tokenizer), whether the
 release refuses it (over 8,192 tokens, or not 1 to 255 options), the image
 grids, and for questions of at most 1,024 tokens also the token ids, the
 tiny model's raw logits over the options and its probabilities (also
-for the 255-option request). Existing entries are kept, so a run can be
-continued with --only.
+for the 255-option request, and image questions up to 4,096 tokens).
+Existing entries are kept, so a run can be continued with --only.
 """
 
 import argparse
@@ -38,9 +38,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PARITY = ROOT / "tests" / "parity"
 REPO_ID = "perplexity-ai/pplx-decider-v1.1-27b"
-REVISION = "3b45dead91dfa6d95aad6b95764a606fab2bf7a6"
+REVISION = "61eca6f0005b60e4b5f673c51fa2fd0035071314"
 MAX_TOKENS = 8192
 TINY_TOKENS = 1024
+# Image questions up to this many: images take up to 4,096 tokens each since
+# the release's 2,048 x 2,048 cap.
+TINY_IMAGE_TOKENS = 4096
 # Longer, but the only question with all 255 options.
 TINY_ALSO = {"choice_255_options"}
 SEED = 0
@@ -102,7 +105,7 @@ class Reference:
         if len(ids) > MAX_TOKENS:
             # What the release's prepare() raises at its default limit.
             result["refused"] = f"over the {MAX_TOKENS}-token limit"
-        elif tiny or len(ids) <= TINY_TOKENS:
+        elif tiny or len(ids) <= (TINY_IMAGE_TOKENS if images else TINY_TOKENS):
             logits = self.model(batch)[0, :count]
             probabilities = (logits / self.model.temperature).softmax(-1)
             result |= {
@@ -165,6 +168,7 @@ def main() -> None:
             "attention_mode": reference.model.attention_mode,
             "max_tokens": MAX_TOKENS,
             "tiny_tokens": TINY_TOKENS,
+            "tiny_image_tokens": TINY_IMAGE_TOKENS,
             "device": "cpu",
             "dtype": str(next(reference.model.parameters()).dtype),
             "torch": torch.__version__,

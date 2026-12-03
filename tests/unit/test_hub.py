@@ -184,7 +184,7 @@ def pinned(monkeypatch, tmp_path):
 def test_h2o_lightning_is_pinned_to_the_checked_release():
     from mlx_decision.registry import pinned_revision
 
-    checked = "839c5c9523764f0b68c2785944f5541ee66a92b8"  # tag v1.4.2
+    checked = "d0e7a040f490c2f3596a6b3a989782f65e852ccc"  # tag v2.0.2
     assert pinned_revision("h2oai/h2o-lightning-4b") == checked
     assert pinned_revision("H2OAI/h2o-lightning-4b") == checked
     assert pinned_revision("Cloudflare/clef-flash") is None
@@ -194,8 +194,8 @@ def test_pplx_v1_1_is_pinned_without_being_offered():
     from mlx_decision.registry import known_models, pinned_revision
 
     repo = "perplexity-ai/pplx-decider-v1.1-27b"
-    # The commit whose code the reference ran: its later main reads larger images.
-    assert pinned_revision(repo) == "3b45dead91dfa6d95aad6b95764a606fab2bf7a6"
+    # The commit whose code the reference ran (the tokenizer fix of 2026-11-25).
+    assert pinned_revision(repo) == "61eca6f0005b60e4b5f673c51fa2fd0035071314"
     assert repo not in [model.repo_id for model in known_models()]  # not in the menu
 
 

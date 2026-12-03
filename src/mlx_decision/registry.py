@@ -409,9 +409,9 @@ register_family(
         "pplx", "Perplexity", "whole requests in one pass, 4B and 27B; text and images"
     ),
     converter="mlx_decision.models.pplx.convert:convert",
-    # v1.1 still downloads by repo id, at the commit it was checked against:
-    # its later main reads larger images (2048 x 2048) than this code does.
-    pins=(("perplexity-ai/pplx-decider-v1.1-27b", "3b45dead91dfa6d95aad6b95764a606fab2bf7a6"),),
+    # v1.1 still downloads by repo id, at the commit it was checked against
+    # (its tokenizer fix of 2026-11-25).
+    pins=(("perplexity-ai/pplx-decider-v1.1-27b", "61eca6f0005b60e4b5f673c51fa2fd0035071314"),),
     known_models=(
         KnownModel(
             "perplexity-ai/pplx-decider-flash-v1.2",
@@ -648,17 +648,24 @@ register_family(
             "h2oai/h2o-lightning-4b",
             "H2O-Lightning: H2O.ai's 4B decision model (Qwen3.5), text and images",
             "9.3 GB",
-            revision="839c5c9523764f0b68c2785944f5541ee66a92b8",  # the commit of tag v1.4.2
+            revision="d0e7a040f490c2f3596a6b3a989782f65e852ccc",  # the commit of tag v2.0.2
         ),
     ),
-    # Not the serving shim, its tests, the adapter or the chart images.
+    # Not the serving shim, its tests and tools, the adapter or the chart
+    # images. From v2.0 the calibration head, the shard index and the
+    # licences of the prompt contract's code.
     files=(
         "config.json",
         "serve_config.json",
         "preprocessor_config.json",
         "tokenizer.json",
         "model*.safetensors",
+        "model.safetensors.index.json",
+        "calhead_*.json",
+        "calhead_*.npz",
         "LICENSE",
+        "LICENSE-*",
+        "NOTICE",
         "README.md",
     ),
     weight_files="mlx_decision.models.h2o.model:weight_files",

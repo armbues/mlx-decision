@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PARITY = ROOT / "tests" / "parity"
 # The versions the committed tiny-model reference was made with; the release
 # itself pins transformers 5.17.0, whose tokenizer gives the same token ids.
-REVISION = "3b45dead91dfa6d95aad6b95764a606fab2bf7a6"  # as make_pplx_reference.py
+REVISION = "61eca6f0005b60e4b5f673c51fa2fd0035071314"  # as make_pplx_reference.py
 REQUIREMENTS = 'torch==2.14.1 torchvision==0.29.1 "transformers==5.18.0" safetensors'
 README = """\
 pplx-decider parity bundle: the release's own code (its DecisionModel, from the
