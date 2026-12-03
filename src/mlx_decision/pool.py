@@ -101,6 +101,8 @@ def discover(
     names = {family.name for _, _, family, _ in found}
     used = [family for family in families() if family.name in names]
     taken = {key for family in used for key in accepted_options(family, options)}
+    if "idk_below" in taken and not any(_takes_idk(path) for _, path, _, _ in found):
+        taken.discard("idk_below")
     unused = [key for key in options if key not in taken]
     if unused and strict_options:
         listed = ", ".join(family.name for family in used)
@@ -108,6 +110,8 @@ def discover(
     specs = []
     for name, path, family, fit in found:
         family_options = accepted_options(family, options)
+        if "idk_below" in family_options and not _takes_idk(path):
+            del family_options["idk_below"]  # H2O-Lightning v2.0's rule only
         if fit is not None:  # an H2O fit is served in the reading it was made in
             family_options = fitted.base_options(fit, family_options)
         base = None
@@ -115,6 +119,14 @@ def discover(
             base = ModelSpec(fit.base_name, fit.base, family, family_options)
         specs.append(ModelSpec(name, path, family, family_options, fit, base))
     return specs
+
+
+def _takes_idk(path: Path) -> bool:
+    """Whether the folder is H2O-Lightning v2.0, the one model with the
+    "I don't know" rule (``idk_below``)."""
+    from .models.h2o.cygnet import is_cygnet
+
+    return is_cygnet(path)
 
 
 def model_name(reference: str | Path) -> str:

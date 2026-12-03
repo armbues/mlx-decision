@@ -615,7 +615,8 @@ register_family(
 
 
 def _h2o_detect(path: Path) -> bool:
-    """``serve_config.json`` with the option labels (the JSON alone, for ``download``)."""
+    """``serve_config.json`` with the option labels, or from v2.0 the Cygnet
+    prompt contract with its wide labels (the JSON alone, for ``download``)."""
     file = path / "serve_config.json"
     if not file.exists():
         return False
@@ -623,7 +624,16 @@ def _h2o_detect(path: Path) -> bool:
         config = json.loads(file.read_text())
     except ValueError:
         return False
-    return isinstance(config, dict) and isinstance(config.get("labels"), list)
+    if not isinstance(config, dict):
+        return False
+    if isinstance(config.get("labels"), list):
+        return True
+    prompt = config.get("prompt")
+    return (
+        isinstance(prompt, dict)
+        and prompt.get("contract") == "cygnet"
+        and isinstance(config.get("wide_labels"), list)
+    )
 
 
 register_family(

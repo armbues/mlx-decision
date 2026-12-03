@@ -291,8 +291,13 @@ def load(model: str | Path, *, check_memory: bool = True, **options) -> Decision
     ``reading`` (``"two-way"``, the release's default, each question's
     prompt read whole with the full-attention layers both ways; or
     ``"one-way"``, causal with shared prefixes, faster for many questions
-    about one long state). For d1: ``max_input_tokens`` (default
-    and maximum 32,768 per question; states too long for it are cut). For
+    about one long state). H2O-Lightning v2.0 reads up to 131,072 tokens
+    per question (states over 126,976 keep their head and tail), with its
+    calibration head and re-reads as the release, so an answer depends on
+    the request's other questions; ``idk_below`` (v2.0 only, off by
+    default; 0.8 is the release's) turns on its "I don't know" rule. For
+    d1: ``max_input_tokens`` (default and maximum 32,768 per question;
+    states too long for it are cut). For
     Clef, Base Labs, H2O-Lightning and d1: ``prefix_cache_gb`` (memory for recently
     computed states, default 2; 0 turns it off). For Laya and
     Julia: ``max_input_tokens`` (default: the release's own limit, at most

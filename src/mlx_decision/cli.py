@@ -526,6 +526,19 @@ ReadingOption = Annotated[
 ]
 
 
+IdkBelowOption = Annotated[
+    float | None,
+    typer.Option(
+        "--idk-below",
+        min=0,
+        max=1,
+        help="H2O-Lightning v2.0's \"I don't know\" rule (off by default): a choice question "
+        'with exactly one option meaning "I don\'t know" gets that option, at this '
+        "probability, when the other options' top share is under it (0.8 is the release's).",
+    ),
+]
+
+
 NoMemoryCheckOption = Annotated[
     bool,
     typer.Option(
@@ -542,6 +555,7 @@ def load_options(
     prefix_cache: float | None = None,
     noul_floor: float | None = None,
     reading: Reading | str | None = None,
+    idk_below: float | None = None,
 ) -> dict[str, Any]:
     """Load options for the flags that were given."""
     options = image_options(max_image_mp)
@@ -553,6 +567,8 @@ def load_options(
         options["noul_floor"] = noul_floor
     if reading is not None:
         options["reading"] = Reading(reading).value
+    if idk_below is not None:
+        options["idk_below"] = idk_below
     return options
 
 
@@ -594,6 +610,7 @@ def run(
     prefix_cache: PrefixCacheOption = None,
     noul_floor: NoulFloorOption = None,
     reading: ReadingOption = None,
+    idk_below: IdkBelowOption = None,
     no_memory_check: NoMemoryCheckOption = False,
     states: Annotated[
         str | None,
@@ -639,7 +656,12 @@ def run(
                     model,
                     check_memory=not no_memory_check,
                     **load_options(
-                        max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading
+                        max_image_mp,
+                        max_input_tokens,
+                        prefix_cache,
+                        noul_floor,
+                        reading,
+                        idk_below,
                     ),
                 )
             except (DecisionError, FileNotFoundError, ValueError, PlatformError) as error:
@@ -655,7 +677,9 @@ def run(
         loaded = load(
             model,
             check_memory=not no_memory_check,
-            **load_options(max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading),
+            **load_options(
+                max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading, idk_below
+            ),
         )
         if bare := undescribed_choices(loaded, body.get("questions")):
             typer.echo(describe_options_hint(bare, RUN_DESCRIBE_HOW), err=True)
@@ -686,6 +710,7 @@ def chat(
     prefix_cache: PrefixCacheOption = None,
     noul_floor: NoulFloorOption = None,
     reading: ReadingOption = None,
+    idk_below: IdkBelowOption = None,
     no_memory_check: NoMemoryCheckOption = False,
 ) -> None:
     """Load a model once, then answer states typed one after another.
@@ -711,7 +736,9 @@ def chat(
         loaded = load(
             model,
             check_memory=not no_memory_check,
-            **load_options(max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading),
+            **load_options(
+                max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading, idk_below
+            ),
         )
         if body.get("images"):
             loaded.check({"state": "", "questions": {"q": {"type": "noul"}}, **body})
@@ -1181,6 +1208,7 @@ def server(
     prefix_cache: PrefixCacheOption = None,
     noul_floor: NoulFloorOption = None,
     reading: ReadingOption = None,
+    idk_below: IdkBelowOption = None,
     no_memory_check: NoMemoryCheckOption = False,
     api_key: ApiKeyOption = None,
 ) -> None:
@@ -1207,7 +1235,9 @@ def server(
     memory_budget = config.resolve(memory_budget, "memory_budget_gb")
     host = config.resolve(host, "host", "127.0.0.1")
     port = config.resolve(port, "port", 8000)
-    options = load_options(max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading)
+    options = load_options(
+        max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading, idk_below
+    )
     budget = round(memory_budget * 1e9) if memory_budget is not None else None
     try:
         # Fail here, not inside the server: folders, options, the default model's size.
@@ -1281,6 +1311,7 @@ def web(
     prefix_cache: PrefixCacheOption = None,
     noul_floor: NoulFloorOption = None,
     reading: ReadingOption = None,
+    idk_below: IdkBelowOption = None,
     no_memory_check: NoMemoryCheckOption = False,
     api_key: ApiKeyOption = None,
     dev: Annotated[
@@ -1334,7 +1365,9 @@ def web(
     if folder.exists() and not folder.is_dir():
         fail(f"--workspace {folder} is not a folder")
     references = [model_reference(m, config) for m in model or []] or config_models(config)
-    options = load_options(max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading)
+    options = load_options(
+        max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading, idk_below
+    )
     memory_budget = config.resolve(memory_budget, "memory_budget_gb")
     budget = round(memory_budget * 1e9) if memory_budget is not None else None
     # Without -m the config's models_dir is served: scanned again once it has
@@ -1495,6 +1528,7 @@ def mcp(
     prefix_cache: PrefixCacheOption = None,
     noul_floor: NoulFloorOption = None,
     reading: ReadingOption = None,
+    idk_below: IdkBelowOption = None,
     no_memory_check: NoMemoryCheckOption = False,
     api_key: Annotated[
         str | None,
@@ -1531,7 +1565,9 @@ def mcp(
     model = model_or_default(model, config)
     host = config.resolve(host, "host", "127.0.0.1")
     port = config.resolve(port, "port", 8000)
-    options = load_options(max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading)
+    options = load_options(
+        max_image_mp, max_input_tokens, prefix_cache, noul_floor, reading, idk_below
+    )
     try:
         # Fail here, before a client is waiting for the handshake.
         path = resolve_model_path(model)

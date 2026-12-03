@@ -690,6 +690,18 @@ def _capabilities(config: ServeConfig, max_input_tokens: int, path: Path | None)
     )
 
 
+IDK_ONLY_V2 = "idk_below applies to H2O-Lightning v2.0 (its release's \"I don't know\" rule)"
+V2_NOT_FITTED = (
+    "H2O-Lightning v2.0 cannot be fitted: its calibration head was fitted on the base "
+    "model's residual stream, which a fit would change (v1.4.2 can be)"
+)
+
+
+def _check_v2_options(fit_weights) -> None:
+    if fit_weights is not None:
+        raise ValueError(V2_NOT_FITTED)
+
+
 def _check_reading(config: ServeConfig, reading: str | None) -> None:
     """Refused before the weights load: an unknown mode, or two-way for a
     release that reads one-way only."""
@@ -712,6 +724,13 @@ def _input_limit(max_input_tokens: int | None) -> int:
 
 def capabilities(path: Path, options: dict) -> Capabilities:
     """What ``load(path, **options)`` gives the backend, from the folder's config files."""
+    from . import cygnet
+
+    if cygnet.is_cygnet(path):
+        _check_v2_options(options.get("fit_weights"))
+        return cygnet.capabilities(path, options)
+    if options.get("idk_below") is not None:
+        raise ValueError(IDK_ONLY_V2)
     limit = _input_limit(options.get("max_input_tokens"))
     config = ServeConfig.read(path)
     _check_reading(config, options.get("reading"))
@@ -729,8 +748,19 @@ def load(
     vision: bool = False,
     reading: str | None = None,
     fit_weights: Path | None = None,
+    idk_below: float | None = None,
 ) -> H2OBackend:
     """Load H2O-Lightning from a release folder or a converted copy.
+
+    v2.0 (a serve config with the Cygnet prompt contract) loads as
+    ``cygnet.CygnetBackend``: up to 131,072 tokens per question's prompt
+    (states over 126,976 tokens keep their head and tail), its calibration
+    head, re-reads and yes/no floor as the release serves them; ``reading``
+    and ``noul_floor`` as below (one-way reads without the head),
+    ``idk_below`` (v2.0 only) turns on the release's "I don't know" rule
+    with that cutoff (0.8 is the release's): a choice question with exactly
+    one option meaning "I don't know" gets that option when the others'
+    top share is under it. ``prefix_cache_gb`` does not apply to v2.0.
 
     ``max_input_tokens`` lowers the limit per question's prompt (default and
     maximum 40,960, the release's). From v1.4 a state is read whole while a
@@ -762,6 +792,20 @@ def load(
     """
     if prefix_cache_gb < 0:
         raise ValueError("prefix_cache_gb must be 0 (off) or more")
+    from . import cygnet
+
+    if (path / "serve_config.json").exists() and cygnet.is_cygnet(path):
+        _check_v2_options(fit_weights)
+        if noul_floor is not None and noul_floor != 0 and not 0.5 < noul_floor < 1:
+            raise ValueError("noul_floor must be between 0.5 and 1, or 0 to turn it off")
+        for name in ("config.json", "tokenizer.json"):
+            if not (path / name).exists():
+                raise FileNotFoundError(f"{path}: {name} is missing")
+        if not any(path.glob("model*.safetensors")):
+            raise FileNotFoundError(f"{path}: no model*.safetensors weights")
+        return cygnet.load(path, max_input_tokens, noul_floor, vision, reading, idk_below)
+    if idk_below is not None:
+        raise ValueError(IDK_ONLY_V2)
     if noul_floor is not None and noul_floor != 0 and not 0.5 < noul_floor < 1:
         raise ValueError("noul_floor must be between 0.5 and 1, or 0 to turn it off")
     max_input_tokens = _input_limit(max_input_tokens)

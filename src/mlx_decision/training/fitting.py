@@ -1092,6 +1092,12 @@ def fit(
             f"{output} holds the weights this fit starts from ({origin.path}); "
             "write the fitted model to another folder"
         )
+    if origin.family.name == "h2o":
+        from ..models.h2o import cygnet
+        from ..models.h2o.model import V2_NOT_FITTED
+
+        if cygnet.is_cygnet(origin.path):
+            raise ValueError(V2_NOT_FITTED)
     kinds = check_calibration(calibration, plan.resolve(origin.family.name, method))
     if head_only and "finetune" not in kinds:
         raise ValueError("head_only applies to finetune")

@@ -16,7 +16,32 @@ COPIED = (
     "tokenizer.json",
     "preprocessor_config.json",
     "LICENSE",
+    # v2.0: its tokenizer check and the prompt contract's licence.
+    "tokenizer_contract.json",
+    "LICENSE-cygnet",
+    "NOTICE",
 )
+
+
+def head_files(path: Path) -> list[str]:
+    """v2.0's calibration head: the manifest its serve config names and the
+    weights the manifest names."""
+    import json
+
+    from .cygnet import CygnetConfig, is_cygnet
+
+    if not is_cygnet(path):
+        return []
+    config = CygnetConfig.read(path)
+    if config.head is None:
+        return []
+    manifest = config.head[0]
+    names = [manifest]
+    if (path / manifest).exists():
+        weights = json.loads((path / manifest).read_text()).get("weights")
+        if weights:
+            names.append(weights)
+    return names
 
 
 def _load_for_sweep(path: Path):
@@ -45,7 +70,7 @@ def convert(
     """Convert (see ``convert_qwen``); ``target_bits`` switches to mixed precision."""
     convert_qwen(
         "h2o",
-        COPIED,
+        (*COPIED, *head_files(path)),
         _load_for_sweep,
         path,
         output,

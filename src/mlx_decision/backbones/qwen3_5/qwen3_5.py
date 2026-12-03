@@ -22,7 +22,7 @@
 # block per row in one non-causal pass (what a pass and its continuation
 # from a cache compute, without the cache); a midloop
 # (blocks of layers run again in the same pass, each run a damped Euler
-# step).
+# step); a capture of chosen layers' inputs at each row's last token.
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union
@@ -267,6 +267,7 @@ class Qwen3_5TextModel(nn.Module):
         cache: Optional[Any] = None,
         lengths: Optional[mx.array] = None,
         first_block: Optional[mx.array] = None,
+        capture: Optional[dict] = None,
     ) -> mx.array:
         """Final hidden states (after the last norm) for token ids ``[B, L]``.
 
@@ -292,6 +293,12 @@ class Qwen3_5TextModel(nn.Module):
         ``x = x + (G(x) - x) / passes`` in float32 and cast back, ``G`` being the
         block's layers (its first ``G(x0)`` is the plain pass); the result goes
         on to the next layer. No cache then: the pass is one block.
+
+        ``capture`` (a dict keyed by layer index) receives, for each of its
+        layers, the residual stream entering that layer at each row's last
+        position (``[B, hidden]``, in the model's dtype): the input of block
+        ``L``, which is the embeddings for 0 and block ``L - 1``'s output
+        otherwise, as transformers' ``hidden_states[L]``.
         """
         midloop = self.midloop
         looping = midloop is not None and midloop.passes > 1
@@ -326,6 +333,8 @@ class Qwen3_5TextModel(nn.Module):
                 mask = seen if mask is None else seen & mask
         block_input = None
         for index, (layer, c) in enumerate(zip(self.layers, cache)):
+            if capture is not None and index in capture:
+                capture[index] = hidden_states[:, -1]
             if index in starts:
                 block_input = hidden_states
             hidden_states = layer(
@@ -375,9 +384,10 @@ class TextModel(nn.Module):
         cache: Optional[Any] = None,
         lengths: Optional[mx.array] = None,
         first_block: Optional[mx.array] = None,
+        capture: Optional[dict] = None,
     ) -> mx.array:
         return self.model(
-            inputs, input_embeddings, position_ids, cache, lengths, first_block
+            inputs, input_embeddings, position_ids, cache, lengths, first_block, capture
         )
 
     @property
@@ -471,9 +481,10 @@ class Model(nn.Module):
         cache: Optional[Any] = None,
         lengths: Optional[mx.array] = None,
         first_block: Optional[mx.array] = None,
+        capture: Optional[dict] = None,
     ) -> mx.array:
         return self.language_model(
-            inputs, input_embeddings, position_ids, cache, lengths, first_block
+            inputs, input_embeddings, position_ids, cache, lengths, first_block, capture
         )
 
     def make_cache(self):
