@@ -1,0 +1,557 @@
+[
+ {
+  "id": "d31_state_ends_with_period",
+  "state": "The refund was approved yesterday.",
+  "questions": {
+   "done": {
+    "type": "noul",
+    "instructions": "Is the refund approved?"
+   },
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "payments and refunds",
+     "tech": "app problems"
+    }
+   }
+  }
+ },
+ {
+  "id": "d31_state_ends_with_question_mark",
+  "state": "Can I still cancel my order?",
+  "questions": {
+   "cancel": {
+    "type": "noul",
+    "instructions": "Does the customer want to cancel?"
+   }
+  }
+ },
+ {
+  "id": "d31_state_ends_with_exclamation_and_quote",
+  "state": "He wrote: \"Never again!\"",
+  "questions": {
+   "angry": {
+    "type": "noul",
+    "instructions": "Is the writer angry?"
+   }
+  }
+ },
+ {
+  "id": "d31_state_ends_with_newline",
+  "state": "Line one.\nLine two.\n",
+  "questions": {
+   "two": {
+    "type": "noul",
+    "instructions": "Are there two lines?"
+   }
+  }
+ },
+ {
+  "id": "d31_state_trailing_spaces",
+  "state": "Waiting for the parcel   ",
+  "questions": {
+   "late": {
+    "type": "noul",
+    "instructions": "Is the parcel late?"
+   }
+  }
+ },
+ {
+  "id": "d31_state_ends_with_cjk_period",
+  "state": "荷物がまだ届いていません。",
+  "questions": {
+   "late": {
+    "type": "noul",
+    "instructions": "Is the parcel late?"
+   },
+   "lang": {
+    "type": "choice",
+    "criteria": {
+     "ja": null,
+     "zh": null,
+     "en": null
+    }
+   }
+  }
+ },
+ {
+  "id": "d31_state_ends_with_emoji",
+  "state": "Loved the service 😍",
+  "questions": {
+   "happy": {
+    "type": "noul",
+    "instructions": "Is the customer happy?"
+   }
+  }
+ },
+ {
+  "id": "d31_empty_state",
+  "state": "",
+  "questions": {
+   "q": {
+    "type": "noul",
+    "instructions": "Is there anything to answer?"
+   },
+   "s": {
+    "type": "score",
+    "criteria": [
+     "none",
+     "some",
+     "a lot"
+    ]
+   }
+  }
+ },
+ {
+  "id": "d31_json_state",
+  "state": {
+   "order": 4411,
+   "items": [
+    "mug",
+    "mug"
+   ],
+   "broken": 1,
+   "note": "one arrived broken"
+  },
+  "questions": {
+   "broken": {
+    "type": "noul",
+    "instructions": "Did something arrive broken?"
+   },
+   "count": {
+    "type": "score",
+    "instructions": "How many items?",
+    "criteria": [
+     "0",
+     "1",
+     "2",
+     "3"
+    ]
+   }
+  }
+ },
+ {
+  "id": "d31_number_state",
+  "state": 42,
+  "questions": {
+   "even": {
+    "type": "noul",
+    "instructions": "Is the number even?"
+   }
+  }
+ },
+ {
+  "id": "d31_nine_questions",
+  "state": "Order 7731: the blender arrived late and the lid is cracked. The customer wants a new lid, not a refund, and is calm.",
+  "questions": {
+   "late": {
+    "type": "noul",
+    "instructions": "Did the order arrive late?"
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "Does the customer want a refund?"
+   },
+   "calm": {
+    "type": "noul",
+    "instructions": "Is the customer calm?",
+    "criteria": {
+     "true": "calm, polite",
+     "false": "upset"
+    }
+   },
+   "team": {
+    "type": "choice",
+    "instructions": "Which team?",
+    "criteria": {
+     "billing": "refunds",
+     "logistics": "deliveries and replacements",
+     "tech": null
+    }
+   },
+   "part": {
+    "type": "choice",
+    "instructions": "Which part is damaged?",
+    "criteria": {
+     "lid": null,
+     "jar": null,
+     "motor": null,
+     "none": null
+    }
+   },
+   "channel": {
+    "type": "choice",
+    "criteria": {
+     "email": null,
+     "phone": null
+    }
+   },
+   "severity": {
+    "type": "score",
+    "instructions": "How severe is the damage?",
+    "criteria": [
+     "none",
+     "minor",
+     "major"
+    ]
+   },
+   "urgency": {
+    "type": "score",
+    "instructions": "How urgent is it?",
+    "criteria": [
+     "low",
+     "medium",
+     "high",
+     "critical"
+    ]
+   },
+   "tone": {
+    "type": "score",
+    "criteria": [
+     "hostile",
+     "neutral",
+     "friendly"
+    ]
+   }
+  }
+ },
+ {
+  "id": "d31_255_options_with_others",
+  "state": "Pick option o137.",
+  "questions": {
+   "many": {
+    "type": "choice",
+    "instructions": "Which option is named?",
+    "criteria": {
+     "o0": null,
+     "o1": null,
+     "o2": null,
+     "o3": null,
+     "o4": null,
+     "o5": null,
+     "o6": null,
+     "o7": null,
+     "o8": null,
+     "o9": null,
+     "o10": null,
+     "o11": null,
+     "o12": null,
+     "o13": null,
+     "o14": null,
+     "o15": null,
+     "o16": null,
+     "o17": null,
+     "o18": null,
+     "o19": null,
+     "o20": null,
+     "o21": null,
+     "o22": null,
+     "o23": null,
+     "o24": null,
+     "o25": null,
+     "o26": null,
+     "o27": null,
+     "o28": null,
+     "o29": null,
+     "o30": null,
+     "o31": null,
+     "o32": null,
+     "o33": null,
+     "o34": null,
+     "o35": null,
+     "o36": null,
+     "o37": null,
+     "o38": null,
+     "o39": null,
+     "o40": null,
+     "o41": null,
+     "o42": null,
+     "o43": null,
+     "o44": null,
+     "o45": null,
+     "o46": null,
+     "o47": null,
+     "o48": null,
+     "o49": null,
+     "o50": null,
+     "o51": null,
+     "o52": null,
+     "o53": null,
+     "o54": null,
+     "o55": null,
+     "o56": null,
+     "o57": null,
+     "o58": null,
+     "o59": null,
+     "o60": null,
+     "o61": null,
+     "o62": null,
+     "o63": null,
+     "o64": null,
+     "o65": null,
+     "o66": null,
+     "o67": null,
+     "o68": null,
+     "o69": null,
+     "o70": null,
+     "o71": null,
+     "o72": null,
+     "o73": null,
+     "o74": null,
+     "o75": null,
+     "o76": null,
+     "o77": null,
+     "o78": null,
+     "o79": null,
+     "o80": null,
+     "o81": null,
+     "o82": null,
+     "o83": null,
+     "o84": null,
+     "o85": null,
+     "o86": null,
+     "o87": null,
+     "o88": null,
+     "o89": null,
+     "o90": null,
+     "o91": null,
+     "o92": null,
+     "o93": null,
+     "o94": null,
+     "o95": null,
+     "o96": null,
+     "o97": null,
+     "o98": null,
+     "o99": null,
+     "o100": null,
+     "o101": null,
+     "o102": null,
+     "o103": null,
+     "o104": null,
+     "o105": null,
+     "o106": null,
+     "o107": null,
+     "o108": null,
+     "o109": null,
+     "o110": null,
+     "o111": null,
+     "o112": null,
+     "o113": null,
+     "o114": null,
+     "o115": null,
+     "o116": null,
+     "o117": null,
+     "o118": null,
+     "o119": null,
+     "o120": null,
+     "o121": null,
+     "o122": null,
+     "o123": null,
+     "o124": null,
+     "o125": null,
+     "o126": null,
+     "o127": null,
+     "o128": null,
+     "o129": null,
+     "o130": null,
+     "o131": null,
+     "o132": null,
+     "o133": null,
+     "o134": null,
+     "o135": null,
+     "o136": null,
+     "o137": null,
+     "o138": null,
+     "o139": null,
+     "o140": null,
+     "o141": null,
+     "o142": null,
+     "o143": null,
+     "o144": null,
+     "o145": null,
+     "o146": null,
+     "o147": null,
+     "o148": null,
+     "o149": null,
+     "o150": null,
+     "o151": null,
+     "o152": null,
+     "o153": null,
+     "o154": null,
+     "o155": null,
+     "o156": null,
+     "o157": null,
+     "o158": null,
+     "o159": null,
+     "o160": null,
+     "o161": null,
+     "o162": null,
+     "o163": null,
+     "o164": null,
+     "o165": null,
+     "o166": null,
+     "o167": null,
+     "o168": null,
+     "o169": null,
+     "o170": null,
+     "o171": null,
+     "o172": null,
+     "o173": null,
+     "o174": null,
+     "o175": null,
+     "o176": null,
+     "o177": null,
+     "o178": null,
+     "o179": null,
+     "o180": null,
+     "o181": null,
+     "o182": null,
+     "o183": null,
+     "o184": null,
+     "o185": null,
+     "o186": null,
+     "o187": null,
+     "o188": null,
+     "o189": null,
+     "o190": null,
+     "o191": null,
+     "o192": null,
+     "o193": null,
+     "o194": null,
+     "o195": null,
+     "o196": null,
+     "o197": null,
+     "o198": null,
+     "o199": null,
+     "o200": null,
+     "o201": null,
+     "o202": null,
+     "o203": null,
+     "o204": null,
+     "o205": null,
+     "o206": null,
+     "o207": null,
+     "o208": null,
+     "o209": null,
+     "o210": null,
+     "o211": null,
+     "o212": null,
+     "o213": null,
+     "o214": null,
+     "o215": null,
+     "o216": null,
+     "o217": null,
+     "o218": null,
+     "o219": null,
+     "o220": null,
+     "o221": null,
+     "o222": null,
+     "o223": null,
+     "o224": null,
+     "o225": null,
+     "o226": null,
+     "o227": null,
+     "o228": null,
+     "o229": null,
+     "o230": null,
+     "o231": null,
+     "o232": null,
+     "o233": null,
+     "o234": null,
+     "o235": null,
+     "o236": null,
+     "o237": null,
+     "o238": null,
+     "o239": null,
+     "o240": null,
+     "o241": null,
+     "o242": null,
+     "o243": null,
+     "o244": null,
+     "o245": null,
+     "o246": null,
+     "o247": null,
+     "o248": null,
+     "o249": null,
+     "o250": null,
+     "o251": null,
+     "o252": null,
+     "o253": null,
+     "o254": null
+    }
+   },
+   "named": {
+    "type": "noul",
+    "instructions": "Is an option named?"
+   }
+  }
+ },
+ {
+  "id": "d31_questions_of_different_lengths",
+  "state": "The invoice for March was paid twice by card.",
+  "questions": {
+   "short": {
+    "type": "noul",
+    "instructions": "Paid twice?"
+   },
+   "long": {
+    "type": "choice",
+    "instructions": "Read the state carefully and decide which of the following departments should handle the request, considering that duplicate card payments are refunded by billing while bank transfers go to treasury.",
+    "criteria": {
+     "billing": "card payments, refunds and invoices",
+     "treasury": "bank transfers and reconciliation",
+     "support": "anything else"
+    }
+   }
+  }
+ },
+ {
+  "id": "d31_image_state_ends_with_period",
+  "state": "The photo shows the error dialog.",
+  "images": [
+   "error-dialog.png"
+  ],
+  "questions": {
+   "error": {
+    "type": "noul",
+    "instructions": "Does the picture show an error?"
+   },
+   "kind": {
+    "type": "choice",
+    "instructions": "What is shown?",
+    "criteria": {
+     "dialog": null,
+     "chart": null,
+     "animal": null
+    }
+   }
+  }
+ },
+ {
+  "id": "d31_image_empty_state",
+  "state": "",
+  "images": [
+   {
+    "file": "dog.jpg",
+    "size": [
+     256,
+     256
+    ]
+   },
+   {
+    "file": "lake.jpg",
+    "size": [
+     400,
+     200
+    ]
+   }
+  ],
+  "questions": {
+   "dog": {
+    "type": "noul",
+    "instructions": "Is there a dog in one of the pictures?"
+   }
+  }
+ }
+]
