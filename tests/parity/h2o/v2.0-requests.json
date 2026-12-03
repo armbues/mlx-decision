@@ -1,0 +1,393 @@
+[
+ {
+  "id": "h2o2_reread_three_types",
+  "state": "I was charged twice for my order and want my money back today.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "Payments and refunds",
+     "tech": "Bugs and outages",
+     "sales": "New accounts"
+    }
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   },
+   "urgency": {
+    "type": "score",
+    "instructions": "How urgent is this?",
+    "criteria": [
+     "low",
+     "medium",
+     "high"
+    ]
+   }
+  }
+ },
+ {
+  "id": "h2o2_gate_shared_head_once",
+  "state": "Ticket 0: the customer was charged twice for order 4100 and asks for a refund within three days.\nTicket 1: the customer was charged twice for order 4107 and asks for a refund within three days.\nTicket 2: the customer was charged twice for order 4114 and asks for a refund within three days.\nTicket 3: the customer was charged twice for order 4121 and asks for a refund within three days.\nTicket 4: the customer was charged twice for order 4128 and asks for a refund within three days.\nTicket 5: the customer was charged twice for order 4135 and asks for a refund within three days.\nTicket 6: the customer was charged twice for order 4142 and asks for a refund within three days.\nTicket 7: the customer was charged twice for order 4149 and asks for a refund within three days.\nTicket 8: the customer was charged twice for order 4156 and asks for a refund within three days.\nTicket 9: the customer was charged twice for order 4163 and asks for a refund within three days.\nTicket 10: the customer was charged twice for order 4170 and asks for a refund within three days.\nTicket 11: the customer was charged twice for order 4177 and asks for a refund within three days.\nTicket 12: the customer was charged twice for order 4184 and asks for a refund within three days.\nTicket 13: the customer was charged twice for order 4191 and asks for a refund within three days.\nTicket 14: the customer was charged twice for order 4198 and asks for a refund within three days.\nTicket 15: the customer was charged twice for order 4205 and asks for a refund within three days.\nTicket 16: the customer was charged twice for order 4212 and asks for a refund within three days.\nTicket 17: the customer was charged twice for order 4219 and asks for a refund within three days.\nTicket 18: the customer was charged twice for order 4226 and asks for a refund within three days.\nTicket 19: the customer was charged twice for order 4233 and asks for a refund within three days.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "Payments and refunds",
+     "tech": "Bugs and outages",
+     "sales": "New accounts"
+    }
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   },
+   "dup": {
+    "type": "noul",
+    "instructions": "A payment was duplicated.",
+    "criteria": {
+     "true": "Charged twice",
+     "false": "Charged once"
+    }
+   },
+   "urgency": {
+    "type": "score",
+    "instructions": "How urgent is this?",
+    "criteria": [
+     "low",
+     "medium",
+     "high"
+    ]
+   }
+  }
+ },
+ {
+  "id": "h2o2_gate_under",
+  "state": "Ticket 0: the customer was charged twice for order 4100 and asks for a refund within three days.\nTicket 1: the customer was charged twice for order 4107 and asks for a refund within three days.\nTicket 2: the customer was charged twice for order 4114 and asks for a refund within three days.\nTicket 3: the customer was charged twice for order 4121 and asks for a refund within three days.\nTicket 4: the customer was charged twice for order 4128 and asks for a refund within three days.\nTicket 5: the customer was charged twice for order 4135 and asks for a refund within three days.\nTicket 6: the customer was charged twice for order 4142 and asks for a refund within three days.\nTicket 7: the customer was charged twice for order 4149 and asks for a refund within three days.\nTicket 8: the customer was charged twice for order 4156 and asks for a refund within three days.\nTicket 9: the customer was charged twice for order 4163 and asks for a refund within three days.\nTicket 10: the customer was charged twice for order 4170 and asks for a refund within three days.\nTicket 11: the customer was charged twice for order 4177 and asks for a refund within three days.\nTicket 12: the customer was charged twice for order 4184 and asks for a refund within three days.\nTicket 13: the customer was charged twice for order 4191 and asks for a refund within three days.\nTicket 14: the customer was charged twice for order 4198 and asks for a refund within three days.\nTicket 15: the customer was charged twice for order 4205 and asks for a refund within three days.\nTicket 16: the customer was charged twice for order 4212 and asks for a refund within three days.\nTicket 17: the customer was charged twice for order 4219 and asks for a refund within three days.\nTicket 18: the customer was charged twice for order 4226 and asks for a refund within three days.\nTicket 19: the customer was charged twice for order 4233 and asks for a refund within three days.\nTicket 20: the customer was charged twice for order 4240 and asks for a refund within three days.\nTicket 21: the customer was charged twice for order 4247 and asks for a refund within three days.\nTicket 22: the customer was charged twice for order 4254 and asks for a refund within three days.\nTicket 23: the customer was charged twice for order 4261 and asks for a refund within three days.\nTicket 24: the customer was charged twice for order 4268 and asks for a refund within three days.\nTicket 25: the customer was charged twice for order 4275 and asks for a refund within three days.\nTicket 26: the customer was charged twice for order 4282 and asks for a refund within three days.\nTicket 27: the customer was charged twice for order 4289 and asks for a refund within three days.\nTicket 28: the customer was charged twice for order 4296 and asks for a refund within three days.\nTicket 29: the customer was charged twice for order 4303 and asks for a refund within three days.\nTicket 30: the customer was charged twice for order 4310 and asks for a refund within three days.\nTicket 31: the customer was charged twice for order 4317 and asks for a refund within three days.\nTicket 32: the customer was charged twice for order 4324 and asks for a refund within three days.\nTicket 33: the customer was charged twice for order 4331 and asks for a refund within three days.\nTicket 34: the customer was charged twice for order 4338 and asks for a refund within three days.\nTicket 35: the customer was charged twice for order 4345 and asks for a refund within three days.\nTicket 36: the customer was charged twice for order 4352 and asks for a refund within three days.\nTicket 37: the customer was charged twice for order 4359 and asks for a refund within three days.\nTicket 38: the customer was charged twice for order 4366 and asks for a refund within three days.\nTicket 39: the customer was charged twice for order 4373 and asks for a refund within three days.\nTicket 40: the customer was charged twice for order 4380 and asks for a refund within three days.\nTicket 41: the customer was charged twice for order 4387 and asks for a refund within three days.\nTicket 42: the customer was charged twice for order 4394 and asks for a refund within three days.\nTicket 43: the customer was charged twice for order 4401 and asks for a refund within three days.\nTicket 44: the customer was charged twice for order 4408 and asks for a refund within three days.\nTicket 45: the customer was charged twice for order 4415 and asks for a refund within three days.\nTicket 46: the customer was charged twice for order 4422 and asks for a refund within three days.\nTicket 47: the customer was charged twice for order 4429 and asks for a refund within three days.\nTicket 48: the customer was charged twice for order 4436 and asks for a refund within three days.\nTicket 49: the customer was charged twice for order 4443 and asks for a refund within three days.\nTicket 50: the customer was charged twice for order 4450 and asks for a refund within three days.\nTicket 51: the customer was charged twice for order 4457 and asks for a refund within three days.\nTicket 52: the customer was charged twice for order 4464 and asks for a refund within three days.\nTicket 53: the customer was charged twice for order 4471 and asks for a refund within three days.\nTicket 54: the customer was charged twice for order 4478 and asks for a refund within three days.\nTicket 55: the customer was charged twice for order 4485 and asks for a refund within three days.\nTicket 56: the customer was charged twice for order 4492 and asks for a refund within three days.\nTicket 57: the customer was charged twice for order 4499 and asks for a refund within three days.\nTicket 58: the customer was charged twice for order 4506 and asks for a refund within three days.\nTicket 59: the customer was charged twice for order 4513 and asks for a refund within three days.\nTicket 60: the customer was charged twice for order 4520 and asks for a refund within three days.\nTicket 61: the customer was charged twice for order 4527 and asks for a refund within three days.\nTicket 62: the customer was charged twice for order 4534 and asks for a refund within three days.\nTicket 63: the customer was charged twice for order 4541 and asks for a refund within three days.\nTicket 64: the customer was charged twice for order 4548 and asks for a refund within three days.\nTicket 65: the customer was charged twice for order 4555 and asks for a refund within three days.\nTicket 66: the customer was charged twice for order 4562 and asks for a refund within three days.\nTicket 67: the customer was charged twice for order 4569 and asks for a refund within three days.",
+  "questions": {
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   }
+  }
+ },
+ {
+  "id": "h2o2_gate_over",
+  "state": "Ticket 0: the customer was charged twice for order 4100 and asks for a refund within three days.\nTicket 1: the customer was charged twice for order 4107 and asks for a refund within three days.\nTicket 2: the customer was charged twice for order 4114 and asks for a refund within three days.\nTicket 3: the customer was charged twice for order 4121 and asks for a refund within three days.\nTicket 4: the customer was charged twice for order 4128 and asks for a refund within three days.\nTicket 5: the customer was charged twice for order 4135 and asks for a refund within three days.\nTicket 6: the customer was charged twice for order 4142 and asks for a refund within three days.\nTicket 7: the customer was charged twice for order 4149 and asks for a refund within three days.\nTicket 8: the customer was charged twice for order 4156 and asks for a refund within three days.\nTicket 9: the customer was charged twice for order 4163 and asks for a refund within three days.\nTicket 10: the customer was charged twice for order 4170 and asks for a refund within three days.\nTicket 11: the customer was charged twice for order 4177 and asks for a refund within three days.\nTicket 12: the customer was charged twice for order 4184 and asks for a refund within three days.\nTicket 13: the customer was charged twice for order 4191 and asks for a refund within three days.\nTicket 14: the customer was charged twice for order 4198 and asks for a refund within three days.\nTicket 15: the customer was charged twice for order 4205 and asks for a refund within three days.\nTicket 16: the customer was charged twice for order 4212 and asks for a refund within three days.\nTicket 17: the customer was charged twice for order 4219 and asks for a refund within three days.\nTicket 18: the customer was charged twice for order 4226 and asks for a refund within three days.\nTicket 19: the customer was charged twice for order 4233 and asks for a refund within three days.\nTicket 20: the customer was charged twice for order 4240 and asks for a refund within three days.\nTicket 21: the customer was charged twice for order 4247 and asks for a refund within three days.\nTicket 22: the customer was charged twice for order 4254 and asks for a refund within three days.\nTicket 23: the customer was charged twice for order 4261 and asks for a refund within three days.\nTicket 24: the customer was charged twice for order 4268 and asks for a refund within three days.\nTicket 25: the customer was charged twice for order 4275 and asks for a refund within three days.\nTicket 26: the customer was charged twice for order 4282 and asks for a refund within three days.\nTicket 27: the customer was charged twice for order 4289 and asks for a refund within three days.\nTicket 28: the customer was charged twice for order 4296 and asks for a refund within three days.\nTicket 29: the customer was charged twice for order 4303 and asks for a refund within three days.\nTicket 30: the customer was charged twice for order 4310 and asks for a refund within three days.\nTicket 31: the customer was charged twice for order 4317 and asks for a refund within three days.\nTicket 32: the customer was charged twice for order 4324 and asks for a refund within three days.\nTicket 33: the customer was charged twice for order 4331 and asks for a refund within three days.\nTicket 34: the customer was charged twice for order 4338 and asks for a refund within three days.\nTicket 35: the customer was charged twice for order 4345 and asks for a refund within three days.\nTicket 36: the customer was charged twice for order 4352 and asks for a refund within three days.\nTicket 37: the customer was charged twice for order 4359 and asks for a refund within three days.\nTicket 38: the customer was charged twice for order 4366 and asks for a refund within three days.\nTicket 39: the customer was charged twice for order 4373 and asks for a refund within three days.\nTicket 40: the customer was charged twice for order 4380 and asks for a refund within three days.\nTicket 41: the customer was charged twice for order 4387 and asks for a refund within three days.\nTicket 42: the customer was charged twice for order 4394 and asks for a refund within three days.\nTicket 43: the customer was charged twice for order 4401 and asks for a refund within three days.\nTicket 44: the customer was charged twice for order 4408 and asks for a refund within three days.\nTicket 45: the customer was charged twice for order 4415 and asks for a refund within three days.\nTicket 46: the customer was charged twice for order 4422 and asks for a refund within three days.\nTicket 47: the customer was charged twice for order 4429 and asks for a refund within three days.\nTicket 48: the customer was charged twice for order 4436 and asks for a refund within three days.\nTicket 49: the customer was charged twice for order 4443 and asks for a refund within three days.\nTicket 50: the customer was charged twice for order 4450 and asks for a refund within three days.\nTicket 51: the customer was charged twice for order 4457 and asks for a refund within three days.\nTicket 52: the customer was charged twice for order 4464 and asks for a refund within three days.\nTicket 53: the customer was charged twice for order 4471 and asks for a refund within three days.\nTicket 54: the customer was charged twice for order 4478 and asks for a refund within three days.\nTicket 55: the customer was charged twice for order 4485 and asks for a refund within three days.\nTicket 56: the customer was charged twice for order 4492 and asks for a refund within three days.\nTicket 57: the customer was charged twice for order 4499 and asks for a refund within three days.\nTicket 58: the customer was charged twice for order 4506 and asks for a refund within three days.\nTicket 59: the customer was charged twice for order 4513 and asks for a refund within three days.\nTicket 60: the customer was charged twice for order 4520 and asks for a refund within three days.\nTicket 61: the customer was charged twice for order 4527 and asks for a refund within three days.\nTicket 62: the customer was charged twice for order 4534 and asks for a refund within three days.\nTicket 63: the customer was charged twice for order 4541 and asks for a refund within three days.\nTicket 64: the customer was charged twice for order 4548 and asks for a refund within three days.\nTicket 65: the customer was charged twice for order 4555 and asks for a refund within three days.\nTicket 66: the customer was charged twice for order 4562 and asks for a refund within three days.\nTicket 67: the customer was charged twice for order 4569 and asks for a refund within three days.\nTicket 68: the customer was charged twice for order 4576 and asks for a refund within three days.\nTicket 69: the customer was charged twice for order 4583 and asks for a refund within three days.\nTicket 70: the customer was charged twice for order 4590 and asks for a refund within three days.\nTicket 71: the customer was charged twice for order 4597 and asks for a refund within three days.\nTicket 72: the customer was charged twice for order 4604 and asks for a refund within three days.\nTicket 73: the customer was charged twice for order 4611 and asks for a refund within three days.\nTicket 74: the customer was charged twice for order 4618 and asks for a refund within three days.\nTicket 75: the customer was charged twice for order 4625 and asks for a refund within three days.",
+  "questions": {
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   }
+  }
+ },
+ {
+  "id": "h2o2_gate_over_with_two",
+  "state": "Ticket 0: the customer was charged twice for order 4100 and asks for a refund within three days.\nTicket 1: the customer was charged twice for order 4107 and asks for a refund within three days.\nTicket 2: the customer was charged twice for order 4114 and asks for a refund within three days.\nTicket 3: the customer was charged twice for order 4121 and asks for a refund within three days.\nTicket 4: the customer was charged twice for order 4128 and asks for a refund within three days.\nTicket 5: the customer was charged twice for order 4135 and asks for a refund within three days.\nTicket 6: the customer was charged twice for order 4142 and asks for a refund within three days.\nTicket 7: the customer was charged twice for order 4149 and asks for a refund within three days.\nTicket 8: the customer was charged twice for order 4156 and asks for a refund within three days.\nTicket 9: the customer was charged twice for order 4163 and asks for a refund within three days.\nTicket 10: the customer was charged twice for order 4170 and asks for a refund within three days.\nTicket 11: the customer was charged twice for order 4177 and asks for a refund within three days.\nTicket 12: the customer was charged twice for order 4184 and asks for a refund within three days.\nTicket 13: the customer was charged twice for order 4191 and asks for a refund within three days.\nTicket 14: the customer was charged twice for order 4198 and asks for a refund within three days.\nTicket 15: the customer was charged twice for order 4205 and asks for a refund within three days.\nTicket 16: the customer was charged twice for order 4212 and asks for a refund within three days.\nTicket 17: the customer was charged twice for order 4219 and asks for a refund within three days.\nTicket 18: the customer was charged twice for order 4226 and asks for a refund within three days.\nTicket 19: the customer was charged twice for order 4233 and asks for a refund within three days.\nTicket 20: the customer was charged twice for order 4240 and asks for a refund within three days.\nTicket 21: the customer was charged twice for order 4247 and asks for a refund within three days.\nTicket 22: the customer was charged twice for order 4254 and asks for a refund within three days.\nTicket 23: the customer was charged twice for order 4261 and asks for a refund within three days.\nTicket 24: the customer was charged twice for order 4268 and asks for a refund within three days.\nTicket 25: the customer was charged twice for order 4275 and asks for a refund within three days.\nTicket 26: the customer was charged twice for order 4282 and asks for a refund within three days.\nTicket 27: the customer was charged twice for order 4289 and asks for a refund within three days.\nTicket 28: the customer was charged twice for order 4296 and asks for a refund within three days.\nTicket 29: the customer was charged twice for order 4303 and asks for a refund within three days.\nTicket 30: the customer was charged twice for order 4310 and asks for a refund within three days.\nTicket 31: the customer was charged twice for order 4317 and asks for a refund within three days.\nTicket 32: the customer was charged twice for order 4324 and asks for a refund within three days.\nTicket 33: the customer was charged twice for order 4331 and asks for a refund within three days.\nTicket 34: the customer was charged twice for order 4338 and asks for a refund within three days.\nTicket 35: the customer was charged twice for order 4345 and asks for a refund within three days.\nTicket 36: the customer was charged twice for order 4352 and asks for a refund within three days.\nTicket 37: the customer was charged twice for order 4359 and asks for a refund within three days.\nTicket 38: the customer was charged twice for order 4366 and asks for a refund within three days.\nTicket 39: the customer was charged twice for order 4373 and asks for a refund within three days.\nTicket 40: the customer was charged twice for order 4380 and asks for a refund within three days.\nTicket 41: the customer was charged twice for order 4387 and asks for a refund within three days.\nTicket 42: the customer was charged twice for order 4394 and asks for a refund within three days.\nTicket 43: the customer was charged twice for order 4401 and asks for a refund within three days.\nTicket 44: the customer was charged twice for order 4408 and asks for a refund within three days.\nTicket 45: the customer was charged twice for order 4415 and asks for a refund within three days.\nTicket 46: the customer was charged twice for order 4422 and asks for a refund within three days.\nTicket 47: the customer was charged twice for order 4429 and asks for a refund within three days.\nTicket 48: the customer was charged twice for order 4436 and asks for a refund within three days.\nTicket 49: the customer was charged twice for order 4443 and asks for a refund within three days.\nTicket 50: the customer was charged twice for order 4450 and asks for a refund within three days.\nTicket 51: the customer was charged twice for order 4457 and asks for a refund within three days.\nTicket 52: the customer was charged twice for order 4464 and asks for a refund within three days.\nTicket 53: the customer was charged twice for order 4471 and asks for a refund within three days.\nTicket 54: the customer was charged twice for order 4478 and asks for a refund within three days.\nTicket 55: the customer was charged twice for order 4485 and asks for a refund within three days.\nTicket 56: the customer was charged twice for order 4492 and asks for a refund within three days.\nTicket 57: the customer was charged twice for order 4499 and asks for a refund within three days.\nTicket 58: the customer was charged twice for order 4506 and asks for a refund within three days.\nTicket 59: the customer was charged twice for order 4513 and asks for a refund within three days.\nTicket 60: the customer was charged twice for order 4520 and asks for a refund within three days.\nTicket 61: the customer was charged twice for order 4527 and asks for a refund within three days.\nTicket 62: the customer was charged twice for order 4534 and asks for a refund within three days.\nTicket 63: the customer was charged twice for order 4541 and asks for a refund within three days.\nTicket 64: the customer was charged twice for order 4548 and asks for a refund within three days.\nTicket 65: the customer was charged twice for order 4555 and asks for a refund within three days.\nTicket 66: the customer was charged twice for order 4562 and asks for a refund within three days.\nTicket 67: the customer was charged twice for order 4569 and asks for a refund within three days.\nTicket 68: the customer was charged twice for order 4576 and asks for a refund within three days.\nTicket 69: the customer was charged twice for order 4583 and asks for a refund within three days.\nTicket 70: the customer was charged twice for order 4590 and asks for a refund within three days.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "Payments and refunds",
+     "tech": "Bugs and outages",
+     "sales": "New accounts"
+    }
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   }
+  }
+ },
+ {
+  "id": "h2o2_21_options",
+  "state": "The order is for a standing desk.",
+  "questions": {
+   "line": {
+    "type": "choice",
+    "instructions": "Which product line is this about?",
+    "criteria": {
+     "line_0": "Product line 0",
+     "line_1": "Product line 1",
+     "line_2": "Product line 2",
+     "line_3": "Product line 3",
+     "line_4": "Product line 4",
+     "line_5": "Product line 5",
+     "line_6": "Product line 6",
+     "line_7": "Product line 7",
+     "line_8": "Product line 8",
+     "line_9": "Product line 9",
+     "line_10": "Product line 10",
+     "line_11": "Product line 11",
+     "line_12": "Product line 12",
+     "line_13": "Product line 13",
+     "line_14": "Product line 14",
+     "line_15": "Product line 15",
+     "line_16": "Product line 16",
+     "line_17": "Product line 17",
+     "line_18": "Product line 18",
+     "line_19": "Product line 19",
+     "line_20": "Product line 20"
+    }
+   }
+  }
+ },
+ {
+  "id": "h2o2_26_options",
+  "state": "The order is for a standing desk.",
+  "questions": {
+   "line": {
+    "type": "choice",
+    "instructions": "Which product line is this about?",
+    "criteria": {
+     "line_0": "Product line 0",
+     "line_1": "Product line 1",
+     "line_2": "Product line 2",
+     "line_3": "Product line 3",
+     "line_4": "Product line 4",
+     "line_5": "Product line 5",
+     "line_6": "Product line 6",
+     "line_7": "Product line 7",
+     "line_8": "Product line 8",
+     "line_9": "Product line 9",
+     "line_10": "Product line 10",
+     "line_11": "Product line 11",
+     "line_12": "Product line 12",
+     "line_13": "Product line 13",
+     "line_14": "Product line 14",
+     "line_15": "Product line 15",
+     "line_16": "Product line 16",
+     "line_17": "Product line 17",
+     "line_18": "Product line 18",
+     "line_19": "Product line 19",
+     "line_20": "Product line 20",
+     "line_21": "Product line 21",
+     "line_22": "Product line 22",
+     "line_23": "Product line 23",
+     "line_24": "Product line 24",
+     "line_25": "Product line 25"
+    }
+   }
+  }
+ },
+ {
+  "id": "h2o2_27_options",
+  "state": "The order is for a standing desk.",
+  "questions": {
+   "line": {
+    "type": "choice",
+    "instructions": "Which product line is this about?",
+    "criteria": {
+     "line_0": "Product line 0",
+     "line_1": "Product line 1",
+     "line_2": "Product line 2",
+     "line_3": "Product line 3",
+     "line_4": "Product line 4",
+     "line_5": "Product line 5",
+     "line_6": "Product line 6",
+     "line_7": "Product line 7",
+     "line_8": "Product line 8",
+     "line_9": "Product line 9",
+     "line_10": "Product line 10",
+     "line_11": "Product line 11",
+     "line_12": "Product line 12",
+     "line_13": "Product line 13",
+     "line_14": "Product line 14",
+     "line_15": "Product line 15",
+     "line_16": "Product line 16",
+     "line_17": "Product line 17",
+     "line_18": "Product line 18",
+     "line_19": "Product line 19",
+     "line_20": "Product line 20",
+     "line_21": "Product line 21",
+     "line_22": "Product line 22",
+     "line_23": "Product line 23",
+     "line_24": "Product line 24",
+     "line_25": "Product line 25",
+     "line_26": "Product line 26"
+    }
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   }
+  }
+ },
+ {
+  "id": "h2o2_idk_by_text",
+  "state": "Route this: the customer writes only 'hello'.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "Payments",
+     "tech": "Bugs",
+     "unknown": "I don't know."
+    }
+   }
+  }
+ },
+ {
+  "id": "h2o2_idk_by_name",
+  "state": "Route this: the customer writes only 'hello'.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "Payments",
+     "Not sure": null,
+     "tech": "Bugs"
+    }
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   }
+  }
+ },
+ {
+  "id": "h2o2_idk_two_options",
+  "state": "Route this: the customer writes only 'hello'.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "Payments",
+     "a": "Not sure",
+     "b": "No idea"
+    }
+   }
+  }
+ },
+ {
+  "id": "h2o2_idk_alone",
+  "state": "Is the sky green?",
+  "questions": {
+   "q": {
+    "type": "choice",
+    "instructions": "Answer.",
+    "criteria": {
+     "yes": "Yes",
+     "idk": null
+    }
+   }
+  }
+ },
+ {
+  "id": "h2o2_noul_threshold",
+  "state": "The invoice was paid twice.",
+  "questions": {
+   "dup": {
+    "type": "noul",
+    "instructions": "A payment was duplicated.",
+    "criteria": {
+     "true": "Charged twice",
+     "false": "Charged once"
+    },
+    "threshold": 0.7
+   },
+   "plain": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund.",
+    "threshold": 0.4
+   }
+  }
+ },
+ {
+  "id": "h2o2_json_state",
+  "state": {
+   "customer": "C17",
+   "orders": [
+    {
+     "id": 1,
+     "total": 12.5,
+     "note": "charged twice"
+    },
+    {
+     "id": 2,
+     "total": null
+    }
+   ],
+   "vip": true
+  },
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team handles this?",
+    "criteria": {
+     "billing": "Payments and refunds",
+     "tech": "Bugs and outages",
+     "sales": "New accounts"
+    }
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "The customer asks for a refund."
+   }
+  }
+ },
+ {
+  "id": "h2o2_image_three_types",
+  "state": "A photo the customer sent with the claim.",
+  "images": [
+   "laptop.jpg"
+  ],
+  "questions": {
+   "damage": {
+    "type": "noul",
+    "instructions": "The photo shows damage."
+   },
+   "what": {
+    "type": "choice",
+    "instructions": "What is shown?",
+    "criteria": {
+     "laptop": null,
+     "phone": null,
+     "desk": null
+    }
+   },
+   "quality": {
+    "type": "score",
+    "instructions": "How clear is the photo?",
+    "criteria": [
+     "poor",
+     "fair",
+     "good"
+    ]
+   }
+  }
+ },
+ {
+  "id": "h2o2_image_two_images",
+  "state": "Two photos.",
+  "images": [
+   "dog.jpg",
+   "chart.png"
+  ],
+  "questions": {
+   "dog": {
+    "type": "noul",
+    "instructions": "One photo shows a dog."
+   }
+  }
+ },
+ {
+  "id": "h2o2_state_cut",
+  "state_from": {
+   "case": "h2o_text_over_context",
+   "times": 3
+  },
+  "questions": {
+   "errors": {
+    "type": "noul",
+    "instructions": "The log shows errors."
+   }
+  }
+ }
+]

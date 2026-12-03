@@ -649,10 +649,71 @@ def write_h2o(
     if files_from:
         for name in H2O_FILES:
             shutil.copy(Path(files_from) / name, folder / name)
+        if (Path(files_from) / H2O_CALHEAD).exists():
+            write_h2o_calhead(folder, Path(files_from), seed)
     else:
         write_h2o_tokenizer(folder, two_way)
     (folder / "LICENSE").write_text("test licence\n")
     return folder
+
+
+# v2.0's calibration head (``calhead_4b_yfr.json``, its weights in the ``.npz``
+# it names) reads the residual stream of four layers. A tiny model's head reads
+# these of its eight, at its width.
+H2O_CALHEAD = "calhead_4b_yfr.json"
+H2O_TINY_RESIDUAL_LAYERS = [2, 4, 5, 7]
+
+
+def write_h2o_calhead(folder: Path, release: Path, seed: int = 0) -> None:
+    """The release's calibration head in its format, with random weights for a
+    tiny model: the manifest names the tiny model's layers and width, the
+    weights are drawn from ``seed``, and the serve config pins the manifest's
+    MD5 as the release pins its own. As the release's head: 12 output
+    features, the residual's leading principal components (8 here), a
+    linear base and three tanh nets, which ``ep`` 0 leaves out."""
+    import hashlib
+
+    import numpy as np
+
+    manifest = json.loads((release / H2O_CALHEAD).read_text())
+    released = np.load(release / manifest["weights"])
+    rng = np.random.default_rng(seed)
+    layers, dim, components, hidden = H2O_TINY_RESIDUAL_LAYERS, H2O_TEXT["hidden_size"], 8, 8
+    width, inputs = len(layers) * dim, 12 + components
+    weights = {
+        "d": np.int64(components),
+        "ep": np.int64(0),
+        "zlo": released["zlo"],
+        "zhi": released["zhi"],
+        "pca_mu": rng.normal(0.0, 0.1, width).astype(np.float32),
+        "pca_sd": rng.uniform(0.5, 1.5, width).astype(np.float32),
+        "pca_mean": rng.normal(0.0, 0.1, width),
+        "pca_comp": rng.normal(0.0, 1.0 / np.sqrt(width), (2 * components, width)),
+        # The output features' scales as the release's head has them.
+        "scale_mu": np.concatenate([released["scale_mu"][:12], np.zeros(components)]),
+        "scale_sd": np.concatenate([released["scale_sd"][:12], np.ones(components)]),
+        "base_mu": np.concatenate([released["base_mu"][:12], np.zeros(components)]),
+        "base_sd": np.concatenate([released["base_sd"][:12], np.ones(components)]),
+        "base_th": rng.normal(0.0, 0.1, inputs + 1),
+        "n_nets": np.int64(3),
+        "n_layers": np.int64(3),
+    }
+    for net in range(3):
+        for index, (rows, columns) in enumerate(((hidden, inputs), (hidden, hidden), (1, hidden))):
+            weights[f"net{net}_W{index}"] = rng.normal(0.0, 0.3, (rows, columns))
+            weights[f"net{net}_b{index}"] = np.zeros(rows)
+    path = folder / manifest["weights"]
+    np.savez(path, **weights)
+    manifest["residual"] = {**manifest["residual"], "layers": layers, "dim": dim}
+    manifest["weights_md5"] = hashlib.md5(path.read_bytes()).hexdigest()
+    manifest["fit_set"] = f"random (tests/tiny_models.py, seed {seed})"
+    (folder / H2O_CALHEAD).write_text(json.dumps(manifest, indent=1) + "\n")
+    config = json.loads((folder / "serve_config.json").read_text())
+    config["calibrators"]["residual"]["md5"] = hashlib.md5(
+        (folder / H2O_CALHEAD).read_bytes()
+    ).hexdigest()
+    text = json.dumps(config, indent=1, ensure_ascii=False)
+    (folder / "serve_config.json").write_text(text + "\n")
 
 
 # Base Labs: elephant-1 has Qwen3.5-9B's head ratios (attention 16 : 4 key-value
