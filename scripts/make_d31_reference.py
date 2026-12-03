@@ -199,7 +199,7 @@ class Reference:
                 )
                 result["image_grids"] = encoded["image_grid_thw"].tolist()
         longest = max((found[k]["tokens"] for k in runnable), default=0)
-        answer = runnable and (self.real or longest <= limit or case_id in TINY_ALSO)
+        answer = runnable and (longest <= limit or case_id in TINY_ALSO)
         short = longest <= TINY_TOKENS and not self.real
         if short and runnable:
             result["state_ids"] = first

@@ -263,3 +263,76 @@ def test_tiny_model_end_to_end(tiny_with_tokenizer, case_id):
         else:
             assert list(answer.probabilities.values()) == pytest.approx(reference, abs=TOLERANCE)
     assert result.usage.input_tokens == expected["input_tokens"]
+
+
+BF16_FILE = HERE / "d3" / "reference-d3.1-bf16.json"
+
+
+def test_the_bf16_reference_is_for_the_same_prompts():
+    """The real-weight reference's prompts are the tiny reference's (same tokenizer)."""
+    if not BF16_FILE.exists():
+        pytest.skip("no reference-d3.1-bf16.json (scripts/make_d31_reference.py --model)")
+    bf16 = json.loads(BF16_FILE.read_text())
+    assert bf16["meta"]["revision"] == FIXTURE["meta"]["revision"]
+    assert bf16["meta"]["dtype"] == "torch.bfloat16"
+    assert bf16["meta"]["path"] == "state-once"
+    for case_id, expected in bf16["results"].items():
+        tiny = REFERENCE[case_id]
+        assert expected["state_sha256"] == tiny["state_sha256"], case_id
+        for question_id, entry in expected["questions"].items():
+            reference = tiny["questions"][question_id]
+            assert entry.get("ids_sha256") == reference.get("ids_sha256"), case_id
+            assert ("probabilities" in entry) == ("refused" not in entry), case_id
+
+
+@pytest.mark.slow
+@pytest.mark.weights
+def test_bf16_answers_as_the_release():
+    """About 25 s on the M2 Ultra: the release folder (d3.1-nano, bf16)
+    answers the requests of the bf16 reference (every prompt up to 4,096
+    tokens, 109 requests, 257 questions) as the release's default path (the
+    state once) does in bf16 on MPS.
+
+    Measured 2026-12-03 on the M2 Ultra: max 0.018 (review_mixed.sentiment),
+    mean 0.0010, no changed top answers; the release's own run repeats its
+    numbers exactly. The other families' 0.04.
+    """
+    import os
+
+    from test_parity import MARGIN, MEAN_TOLERANCE
+
+    BF16_TOLERANCE = 0.04
+
+    root = os.environ.get("MLX_DECISION_MODELS")
+    path = Path(root) / "d3.1-nano" if root else None
+    if path is None or not path.is_dir():
+        pytest.skip("no d3.1-nano in MLX_DECISION_MODELS")
+    if not BF16_FILE.exists():
+        pytest.skip("no reference-d3.1-bf16.json (scripts/make_d31_reference.py --model)")
+    reference = json.loads(BF16_FILE.read_text())["results"]
+    model = mlx_decision.load(path)
+    differences, worst, decided_flips = [], (0.0, None), []
+    for case_id, expected in reference.items():
+        # Questions the release refuses are left out (the token test checks them).
+        answered = {q: e for q, e in expected["questions"].items() if "refused" not in e}
+        body = request(case_id)
+        body.questions = {q: body.questions[q] for q in answered}
+        result = model.decide_request(body)
+        assert result.usage.input_tokens == expected["input_tokens"], case_id
+        for question_id, entry in answered.items():
+            answer = result.answers[question_id]
+            if answer.type == "noul":
+                got = [1 - answer.noul, answer.noul]
+            else:
+                got = list(answer.probabilities.values())
+            want = entry["probabilities"]
+            pairs = list(zip(got, want, strict=True))
+            differences += [abs(a - b) for a, b in pairs]
+            worst = max(worst, (max(abs(a - b) for a, b in pairs), f"{case_id}.{question_id}"))
+            first, second = [*sorted(want, reverse=True), 0.0][:2]
+            if first - second > MARGIN and got.index(max(got)) != want.index(first):
+                decided_flips.append(f"{case_id}.{question_id}")
+    mean = sum(differences) / len(differences)
+    assert worst[0] <= BF16_TOLERANCE, f"max |dp| {worst[0]:.4f} at {worst[1]}"
+    assert mean <= MEAN_TOLERANCE, f"mean |dp| {mean:.5f}"
+    assert not decided_flips
