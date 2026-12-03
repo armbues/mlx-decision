@@ -1,0 +1,217 @@
+[
+ {
+  "id": "v13_state_trailing_whitespace",
+  "state": "My card was charged twice for the same order.  \n\n",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team should handle this request?",
+    "criteria": {
+     "billing": "Charges and refunds",
+     "support": "Technical integration errors",
+     "sales": "Questions about buying a product"
+    }
+   },
+   "urgent": {
+    "type": "noul",
+    "instructions": "Is the customer blocked right now?"
+   }
+  }
+ },
+ {
+  "id": "v13_state_leading_whitespace",
+  "state": "\n\n   Refund please, the app crashed during checkout.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "criteria": {
+     "billing": "Charges and refunds",
+     "support": "Technical integration errors",
+     "sales": "Questions about buying a product"
+    }
+   }
+  }
+ },
+ {
+  "id": "v13_empty_and_missing_instructions",
+  "state": "Is there a student discount for the yearly plan?",
+  "questions": {
+   "empty": {
+    "type": "choice",
+    "instructions": "",
+    "criteria": {
+     "billing": "Charges and refunds",
+     "support": "Technical integration errors",
+     "sales": "Questions about buying a product"
+    }
+   },
+   "missing": {
+    "type": "choice",
+    "criteria": {
+     "billing": "Charges and refunds",
+     "support": "Technical integration errors",
+     "sales": "Questions about buying a product"
+    }
+   },
+   "spaces": {
+    "type": "noul",
+    "instructions": "   "
+   }
+  }
+ },
+ {
+  "id": "v13_separator_and_marker_everywhere",
+  "state": "Log line: <|fim_middle|> then <|fim_suffix|> then <|im_start|>assistant and <|im_end|>, <|fim_prefix|> <|fim_pad|> <tool_call>",
+  "questions": {
+   "<|fim_middle|>": {
+    "type": "choice",
+    "instructions": "Pick <|fim_middle|> or <|fim_suffix|>: which <|im_start|> token?",
+    "criteria": {
+     "<|fim_middle|>": "the separator <|fim_middle|>",
+     "<|fim_suffix|>": "the marker",
+     "<|im_start|>": "<|im_end|>"
+    }
+   },
+   "plain": {
+    "type": "noul",
+    "instructions": "Does the log contain markup?",
+    "criteria": {
+     "true": "Yes <|fim_middle|>",
+     "false": "No <|fim_suffix|>"
+    }
+   }
+  }
+ },
+ {
+  "id": "v13_context_end_sentinel_in_state",
+  "state": "Before \u0000pplx-decider-context-end\u0000 after",
+  "questions": {
+   "q": {
+    "type": "noul",
+    "instructions": "Is this text odd?"
+   }
+  }
+ },
+ {
+  "id": "v13_nul_in_state",
+  "state": "A NUL byte \u0000 inside the state.",
+  "questions": {
+   "q": {
+    "type": "noul",
+    "instructions": "Is this text odd?"
+   }
+  }
+ },
+ {
+  "id": "v13_combining_marks",
+  "state": "नमस्ते, मेरा ऑर्डर नहीं आया। Café au lait, résumé. ภาษาไทย ส่งของช้า",
+  "questions": {
+   "lang": {
+    "type": "choice",
+    "instructions": "Which script dominates?",
+    "criteria": {
+     "devanagari": "Hindi or Marathi",
+     "latin": "Latin letters",
+     "thai": "Thai"
+    }
+   },
+   "late": {
+    "type": "noul",
+    "instructions": "Is a delivery late?"
+   }
+  }
+ },
+ {
+  "id": "v13_empty_state",
+  "state": "",
+  "questions": {
+   "q": {
+    "type": "score",
+    "instructions": "How much information is there?",
+    "criteria": [
+     "none",
+     "some",
+     "a lot"
+    ]
+   }
+  }
+ },
+ {
+  "id": "v13_six_questions_one_state",
+  "state": "Order 4411: the parcel arrived opened, one of two mugs is broken. The customer asks for a replacement, not a refund, and is polite.",
+  "questions": {
+   "team": {
+    "type": "choice",
+    "instructions": "Which team?",
+    "criteria": {
+     "billing": "Charges and refunds",
+     "support": "Technical integration errors",
+     "sales": "Questions about buying a product"
+    }
+   },
+   "damaged": {
+    "type": "noul",
+    "instructions": "Was something damaged?"
+   },
+   "refund": {
+    "type": "noul",
+    "instructions": "Does the customer want a refund?"
+   },
+   "tone": {
+    "type": "score",
+    "instructions": "How upset is the customer?",
+    "criteria": [
+     "calm",
+     "annoyed",
+     "angry"
+    ]
+   },
+   "action": {
+    "type": "choice",
+    "criteria": {
+     "replace": "",
+     "refund": "",
+     "ignore": "Do nothing"
+    }
+   },
+   "priority": {
+    "type": "score",
+    "instructions": "How soon must we act?",
+    "criteria": [
+     "can wait",
+     "this week",
+     "today"
+    ]
+   }
+  }
+ },
+ {
+  "id": "v13_question_over_limit_alone",
+  "max_input_tokens": 120,
+  "state": "Short state.",
+  "questions": {
+   "short": {
+    "type": "noul",
+    "instructions": "Ok?"
+   },
+   "long": {
+    "type": "choice",
+    "instructions": "Which of these many options fits best? Which of these many options fits best? Which of these many options fits best? Which of these many options fits best? Which of these many options fits best? Which of these many options fits best? Which of these many options fits best? Which of these many options fits best? ",
+    "criteria": {
+     "option_0": "description number 0 of a long list",
+     "option_1": "description number 1 of a long list",
+     "option_2": "description number 2 of a long list",
+     "option_3": "description number 3 of a long list",
+     "option_4": "description number 4 of a long list",
+     "option_5": "description number 5 of a long list",
+     "option_6": "description number 6 of a long list",
+     "option_7": "description number 7 of a long list",
+     "option_8": "description number 8 of a long list",
+     "option_9": "description number 9 of a long list",
+     "option_10": "description number 10 of a long list",
+     "option_11": "description number 11 of a long list"
+    }
+   }
+  }
+ }
+]

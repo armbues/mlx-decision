@@ -193,6 +193,20 @@ PPLX_JOINT_SHAPES = {
         "temperature": 1.5539092221462472,
     },
 }
+# pplx v1.3: request format version 4 (one sequence per question), the
+# separator after the state, and each release's new temperature; configs and
+# weights are v1.2's shapes.
+PPLX_V13_PROTOCOL = {
+    "version": 4,
+    "template": "joint-chunked-readout-v1",
+    "marker": "<|fim_suffix|>",
+    "readout_offset": 0,
+    "max_questions": None,
+    "max_length": None,
+    "usage": "nonpadding_joint_sequence_including_template_and_image_positions",
+    "separator": "<|fim_middle|>",
+}
+PPLX_V13_TEMPERATURES = {"27b": 1.2263882168038833, "flash": 1.3302962111834522}
 PPLX_CODES = [chr(65 + i) for i in range(26)]
 PPLX_CODES += [a + b for a in PPLX_CODES for b in PPLX_CODES][: 255 - 26]
 PPLX_SPECIAL = ["<|im_start|>", "<|im_end|>", "<think>", "</think>"]
@@ -202,15 +216,19 @@ PPLX_WORDS += ["billing", "technical", "sales", "refund", "please", "crash", "no
 PPLX_JOINT_SPECIAL = ["<|fim_suffix|>", "<|endoftext|>"]
 
 
-def write_pplx_tokenizer(folder: Path, joint: str | None = None) -> None:
+def write_pplx_tokenizer(folder: Path, joint: str | None = None, version: str = "1.2") -> None:
     """A word-level tokenizer and decision config for a pplx folder without release files.
 
     ``joint`` (``"27b"`` or ``"flash"``) writes v1.2's files instead: the
     marker among the special tokens, decision config format 2 with the
     release's temperature and image maximum, ``joint_config.json`` and a
     ``tokenizer_config.json`` naming the tokens the prompt escapes.
+    ``version="1.3"`` with ``joint`` writes v1.3's: the separator among the
+    special tokens, the request format version 4 and the new keys.
     """
+    v13 = bool(joint) and version == "1.3"
     special = PPLX_SPECIAL + (PPLX_JOINT_SPECIAL if joint else [])
+    special += ["<|fim_middle|>"] if v13 else []
     words = PPLX_WORDS + special + PPLX_CODES
     tokenizer = Tokenizer(
         models.WordLevel({word: i for i, word in enumerate(words)}, unk_token="[UNK]")
@@ -232,7 +250,15 @@ def write_pplx_tokenizer(folder: Path, joint: str | None = None) -> None:
             "temperature": PPLX_JOINT_SHAPES[joint]["temperature"],
             "max_pixels": 1638400,
         }
-        (folder / "joint_config.json").write_text(json.dumps(PPLX_JOINT_PROTOCOL, indent=2) + "\n")
+        protocol = PPLX_JOINT_PROTOCOL
+        if v13:
+            protocol = PPLX_V13_PROTOCOL
+            config |= {
+                "temperature": PPLX_V13_TEMPERATURES[joint],
+                "model_type": "qwen3_5",
+                "training_objective": {"distillation": 1.0, "readout_frozen": True},
+            }
+        (folder / "joint_config.json").write_text(json.dumps(protocol, indent=2) + "\n")
         tokenizer_config = {
             "eos_token": "<|im_end|>",
             "pad_token": "<|endoftext|>",
@@ -261,7 +287,11 @@ def _random(name: str, shape: tuple[int, ...], seed: int):
 
 
 def write_pplx(
-    folder: Path, seed: int = 0, files_from: Path | None = None, joint: str | None = None
+    folder: Path,
+    seed: int = 0,
+    files_from: Path | None = None,
+    joint: str | None = None,
+    version: str = "1.2",
 ) -> Path:
     """A pplx release folder: tiny backbone with vision tower and readout, float32.
 
@@ -277,10 +307,16 @@ def write_pplx(
     ``joint`` makes a v1.2 folder in the shape of that release (``"27b"``
     or ``"flash"``, ``PPLX_JOINT_SHAPES``): the same tiny weights, the
     release's config differences and the joint request format's files.
+    With ``version="1.3"`` (and ``joint``) the folder is v1.3's: the same
+    weights' shapes, with v1.3's files (``files_from`` a v1.3 release) or
+    their word-level stand-ins.
     """
     import shutil
 
     from mlx.utils import tree_flatten
+
+    if version not in ("1.2", "1.3") or (version == "1.3" and not joint):
+        raise ValueError(f"version {version!r} needs joint and is 1.2 or 1.3")
 
     from mlx_decision.backbones.qwen3_5.vision import VisionArgs, VisionModel
 
@@ -335,7 +371,7 @@ def write_pplx(
         for name in PPLX_JOINT_FILES if joint else PPLX_FILES:
             shutil.copy(Path(files_from) / name, folder / name)
     else:
-        write_pplx_tokenizer(folder, joint)
+        write_pplx_tokenizer(folder, joint, version)
     (folder / "LICENSE").write_text("test licence\n")
     return folder
 
