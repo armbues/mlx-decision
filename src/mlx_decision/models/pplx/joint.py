@@ -50,9 +50,10 @@ NAMED_TOKENS = (
 )
 
 
-def escaped_tokens(path: Path) -> list[str]:
+def escaped_tokens(path: Path, more: Sequence[str] = ()) -> list[str]:
     """The tokens user text may not contain as they are: the tokenizer's named
-    special tokens (from ``tokenizer_config.json``) and the marker, longest first."""
+    special tokens (from ``tokenizer_config.json``), the marker and ``more``
+    (v1.3's separator), longest first."""
     config = json.loads((path / "tokenizer_config.json").read_text())
 
     def content(value) -> str | None:
@@ -63,7 +64,7 @@ def escaped_tokens(path: Path) -> list[str]:
         extra = config.get(key) or []
         tokens += [content(v) for v in (extra.values() if isinstance(extra, dict) else extra)]
     tokens += [content(v) for v in (config.get("model_specific_special_tokens") or {}).values()]
-    found = {token for token in tokens if isinstance(token, str) and token} | {MARKER}
+    found = {token for token in tokens if isinstance(token, str) and token} | {MARKER, *more}
     return sorted(found, key=lambda token: (-len(token), token))
 
 

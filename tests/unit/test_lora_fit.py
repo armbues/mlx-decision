@@ -32,6 +32,7 @@ WRITERS = {
     "pplx": write_pplx,
     "pplx-joint-27b": lambda folder: write_pplx(folder, joint="27b"),
     "pplx-joint-flash": lambda folder: write_pplx(folder, joint="flash"),
+    "pplx-v1.3-flash": lambda folder: write_pplx(folder, joint="flash", version="1.3"),
     "d3": write_d3,
     "baselabs-elephant": lambda folder: write_baselabs(folder, shape="elephant"),
     "baselabs-mammoth": lambda folder: write_baselabs(folder, shape="mammoth"),

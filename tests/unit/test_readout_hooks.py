@@ -26,6 +26,7 @@ WRITERS = {
     "d1": write_d1,
     "pplx": write_pplx,
     "pplx-v1.2": lambda folder: write_pplx(folder, joint="flash"),
+    "pplx-v1.3": lambda folder: write_pplx(folder, joint="flash", version="1.3"),
 }
 
 

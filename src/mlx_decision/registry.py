@@ -245,9 +245,12 @@ class UnknownFormat(ValueError):
 # names (pplx's names none).
 LETTER_PROMPTS = {None: "pplx", "d3": "d3"}
 # The families by the request format (``template``) a ``joint_config.json``
-# names, with the whole protocol it must declare (pplx-decider v1.2's; its
-# code refuses any other value too).
-JOINT_TEMPLATES: dict[str, str] = {"joint-question-inline-readout-v1": "pplx"}
+# names, with the whole protocol it must declare (pplx-decider v1.2's and
+# v1.3's; their code refuses any other value too).
+JOINT_TEMPLATES: dict[str, str] = {
+    "joint-question-inline-readout-v1": "pplx",
+    "joint-chunked-readout-v1": "pplx",
+}
 JOINT_PROTOCOLS: dict[str, dict] = {
     "joint-question-inline-readout-v1": {
         "version": 3,
@@ -257,6 +260,16 @@ JOINT_PROTOCOLS: dict[str, dict] = {
         "max_questions": None,
         "max_length": None,
         "usage": "nonpadding_joint_sequence_including_template_and_image_positions",
+    },
+    "joint-chunked-readout-v1": {
+        "version": 4,
+        "template": "joint-chunked-readout-v1",
+        "marker": "<|fim_suffix|>",
+        "readout_offset": 0,
+        "max_questions": None,
+        "max_length": None,
+        "usage": "nonpadding_joint_sequence_including_template_and_image_positions",
+        "separator": "<|fim_middle|>",
     },
 }
 
@@ -279,6 +292,9 @@ LETTER_KEYS: dict[str, frozenset[str]] = {
             "step",
             "provenance",
             "max_pixels",
+            # v1.3: what the backbone is and how it was trained (not used).
+            "model_type",
+            "training_objective",
         }
     ),
     "d3": frozenset(

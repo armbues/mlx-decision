@@ -144,7 +144,7 @@ def test_no_convert_hint_for_a_converted_copy(q8, working_set):
     assert "convert" not in str(error.value)
 
 
-# pplx v1.2: the joint request format's files go along, mixed precision works.
+# pplx v1.2 and v1.3: the joint request formats' files go along, mixed precision works.
 
 
 @pytest.fixture(scope="module")
@@ -158,6 +158,18 @@ def test_v12_copy_answers_like_the_release(joint_release, tmp_path):
         assert (out / name).read_bytes() == (joint_release / name).read_bytes()
     body = {"state": "please refund", "questions": QUESTIONS, "images": [png()]}
     original = mlx_decision.load(joint_release).decide_request(body)
+    copy = mlx_decision.load(out).decide_request(body)
+    assert copy.answers == original.answers
+    assert copy.usage.input_tokens == original.usage.input_tokens
+
+
+def test_v13_copy_answers_like_the_release(tmp_path):
+    release = write_pplx(tmp_path / "tiny-v13", joint="flash", version="1.3")
+    out = convert(release, tmp_path / "copy")
+    for name in ("joint_config.json", "tokenizer_config.json", "decision_config.json"):
+        assert (out / name).read_bytes() == (release / name).read_bytes()
+    body = {"state": "please refund", "questions": QUESTIONS, "images": [png()]}
+    original = mlx_decision.load(release).decide_request(body)
     copy = mlx_decision.load(out).decide_request(body)
     assert copy.answers == original.answers
     assert copy.usage.input_tokens == original.usage.input_tokens
