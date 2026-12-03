@@ -313,7 +313,8 @@ compatible with TypeSafe AI's public Jev API. Clef and clef-flash
 Router), H2O-Lightning (H2O.ai), Laya
 (Convai Innovations) and Julia 1 (Supersonic Labs) are used under their
 Apache-2.0 licences, elephant-1, mammoth-1 and joey-1 (Base Labs) under the MIT
-licence, d1-2B and d1-3B (LiquidAI) under the LFM Open License v1.0,
+licence for Baseten's changes and Apache-2.0 for the Qwen3.5 models they are
+fine-tuned from (both apply, as their cards state), d1-2B and d1-3B (LiquidAI) under the LFM Open License v1.0,
 and the GLiDE models (Fastino) under the Fastino Community License
 (free; production use by a company with more than $10 million in annual
 revenue needs an agreement with Fastino, and commercial use shows "Built
@@ -348,5 +349,5 @@ Apache-2.0). The Studio's page ships
 [htm](https://github.com/developit/htm) (Apache-2.0). Their licence texts are in `LICENSES/`. The test photos are
 public domain or CC0 (`tests/parity/images/SOURCES.md`). Model weights keep
 their own licence (Clef, clef-flash, pplx-decider, d3, H2O-Lightning,
-Laya, Julia 1: Apache-2.0; elephant-1, mammoth-1, joey-1: MIT; d1-2B, d1-3B: LFM
-Open License v1.0; GLiDE: Fastino Community License).
+Laya, Julia 1: Apache-2.0; elephant-1, mammoth-1, joey-1: MIT for Baseten's
+changes and Apache-2.0 for their Qwen3.5 base; d1-2B, d1-3B: LFM Open License v1.0; GLiDE: Fastino Community License).

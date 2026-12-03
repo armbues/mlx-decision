@@ -607,6 +607,8 @@ register_family(
         "model*.safetensors",
         "answer_rows.safetensors",
         "LICENSE*",
+        # The Qwen3.5 base's attribution, which the licence statement names.
+        "NOTICE",
         "README.md",
     ),
     weight_files="mlx_decision.models.baselabs.model:weight_files",
