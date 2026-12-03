@@ -262,3 +262,79 @@ def test_tiny_model_end_to_end(tiny_with_tokenizer, shape, case_id):
         else:
             assert list(answer.probabilities.values()) == pytest.approx(reference, abs=TOLERANCE)
     assert result.usage.input_tokens == expected["input_tokens"]
+
+
+BF16_FILE = HERE / "pplx" / "reference-flash-v1.3-bf16.json"
+
+
+def test_the_flash_bf16_reference_is_for_the_same_prompts():
+    """The real-weight reference's sequences are the tiny reference's (same tokenizer)."""
+    if not BF16_FILE.exists():
+        pytest.skip("no reference-flash-v1.3-bf16.json (make_pplx_v13_reference.py --model)")
+    bf16 = json.loads(BF16_FILE.read_text())
+    assert bf16["meta"]["release"] == FIXTURE["meta"]["releases"]["flash"]
+    assert bf16["meta"]["dtype"] == "torch.bfloat16"
+    for case_id, expected in bf16["results"].items():
+        tiny = REFERENCE[case_id]["sequences"]
+        assert [(s["question"], s["ids_sha256"]) for s in expected["sequences"]] == [
+            (s["question"], s["ids_sha256"]) for s in tiny
+        ], case_id
+
+
+@pytest.mark.slow
+@pytest.mark.weights
+def test_flash_bf16_answers_as_the_release():
+    """About 90 s on the M2 Ultra: the release folder (pplx-decider-flash-v1.3,
+    bf16) answers the requests of the bf16 reference (every sequence up to
+    4,096 tokens, 110 requests, 317 questions) as the release's code does in
+    bf16 on MPS, one sequence at a time.
+
+    Measured 2026-12-03 on the M2 Ultra: max 0.082 (thirty_nouls.n14, "Does
+    line 14 mention worker-2?" over 30 near-identical log lines; the next
+    is n18 at 0.076, then nothing over 0.03), mean 0.0017; one changed top
+    answer, a near tie (margin 0.023). The release's own code moves the same
+    question by 0.040 when its sequences run as one padded batch instead of
+    one at a time (mean of each question's largest difference 0.0039, as
+    ours), and its card calls such differences bf16 noise; so the tolerance
+    here is 0.09, over v1.2's 0.06.
+    """
+    import os
+    from dataclasses import replace
+
+    from test_parity import MARGIN, MEAN_TOLERANCE
+
+    BF16_TOLERANCE = 0.09
+
+    root = os.environ.get("MLX_DECISION_MODELS")
+    path = Path(root) / "pplx-decider-flash-v1.3" if root else None
+    if path is None or not path.is_dir():
+        pytest.skip("no pplx-decider-flash-v1.3 in MLX_DECISION_MODELS")
+    if not BF16_FILE.exists():
+        pytest.skip("no reference-flash-v1.3-bf16.json (make_pplx_v13_reference.py --model)")
+    reference = json.loads(BF16_FILE.read_text())["results"]
+    model = mlx_decision.load(path)
+    backend, default = model.backend, model.backend.capabilities
+    differences, worst, decided_flips = [], (0.0, None), []
+    for case_id, expected in reference.items():
+        limit = REQUESTS[case_id].get("max_input_tokens", default.max_input_tokens)
+        backend.capabilities = replace(default, max_input_tokens=limit)
+        result = model.decide_request(request(case_id))
+        assert result.usage.input_tokens == sum(s["tokens"] for s in expected["sequences"])
+        for question_id, entry in expected["answers"].items():
+            answer = result.answers[question_id]
+            if answer.type == "noul":
+                got = [1 - answer.noul, answer.noul]
+            else:
+                got = list(answer.probabilities.values())
+            want = entry["probabilities"]
+            pairs = list(zip(got, want, strict=True))
+            differences += [abs(a - b) for a, b in pairs]
+            worst = max(worst, (max(abs(a - b) for a, b in pairs), f"{case_id}.{question_id}"))
+            # A one-option choice has no runner-up.
+            first, second = [*sorted(want, reverse=True), 0.0][:2]
+            if first - second > MARGIN and got.index(max(got)) != want.index(first):
+                decided_flips.append(f"{case_id}.{question_id}")
+    mean = sum(differences) / len(differences)
+    assert worst[0] <= BF16_TOLERANCE, f"max |dp| {worst[0]:.4f} at {worst[1]}"
+    assert mean <= MEAN_TOLERANCE, f"mean |dp| {mean:.5f}"
+    assert not decided_flips
