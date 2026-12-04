@@ -14,16 +14,17 @@ memory it needs. The README has a short version of this table.
 |---|---|---|---|---|---|---|---|
 | Cloudflare's [clef-flash](https://huggingface.co/Cloudflare/clef-flash) | 9B | text, images | 16,384 tokens | 19 GB (8-bit: 11 GB) | 0.25 s | 3.5x | knowledge, classification, many options, images |
 | Cloudflare's [clef](https://huggingface.co/Cloudflare/clef) | 27B | text, images | 16,384 tokens | 54 GB (8-bit: 32 GB, 4-bit: 19 GB) | 1.1 s (8-bit) | 3.7x (bf16) | as clef-flash, a little better on entailment (8-bit) |
-| Perplexity's [pplx-decider-flash-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.2) | 4B | text, images | 32,768 tokens per request (up to 262,144) | 9.1 GB of weights (8-bit: 5.1 GB, 4-bit: 3.0 GB) | - | - | all questions of a request in one pass, images up to 1.6 MP; distilled from the 27B |
-| Perplexity's [pplx-decider-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-v1.2) | 27B | text, images | 32,768 tokens per request (up to 262,144) | 52 GB (8-bit: 29 GB, 4-bit: 17 GB) | - | - | as flash, and more accurate (Perplexity's Decision Index 68.1 against 58.9) |
+| Perplexity's [pplx-decider-flash-v1.3](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3) | 4B | text, images | 32,768 tokens per question (up to 262,144) | 11 GB (8-bit: 7.5 GB) | 0.23 s (M2 Ultra) | - | sentiment, answer type, images up to 1.6 MP; each question read on its own; distilled from the 27B |
+| Perplexity's [pplx-decider-v1.3](https://huggingface.co/perplexity-ai/pplx-decider-v1.3) | 27B | text, images | 32,768 tokens per question (up to 262,144) | 52 GB (8-bit: 29 GB, 4-bit: 17 GB) | - | - | as flash, and more accurate; not run here |
 | vLLM Semantic Router's [d3-flash](https://huggingface.co/vllm-sr/d3-flash) | 9B | text, images | 32,768 tokens per question (up to 262,144) | 19 GB (8-bit: 12 GB) | 0.23 s | - | entailment, knowledge, images, calibrated scores; five more sizes from 0.6B to 27B |
+| vLLM Semantic Router's [d3.1-nano](https://huggingface.co/vllm-sr/d3.1-nano) | 2B | text, images | 32,768 tokens per question (up to 262,144) | 6.3 GB | 0.14 s (M2 Ultra) | - | small and fast, many questions on one state (the state read once); the best 2B on answer type and entailment |
 | Fastino's [GLiDE-9B](https://huggingface.co/fastino/GLiDE-9B) | 9B | text | 40,000 tokens per question (up to 262,144) | 21 GB (8-bit: 12 GB) | 0.29 s | - | entailment and science questions, calibrated; commercial use limited by its licence |
 | Fastino's [GLiDE-2B](https://huggingface.co/fastino/GLiDE-2B) | 2B | text | 40,000 tokens per question (up to 262,144) | 6.3 GB | 0.05 s | - | small and fast, level with the 9B on answer type and offensive tweets; commercial use limited by its licence |
 | Fastino's [GLiDE-0.8B](https://huggingface.co/fastino/GLiDE-0.8B) | 0.8B | text | 40,000 tokens per question (up to 262,144) | 3.7 GB | 0.03 s | - | the smallest GLiDE, not on the benchmarks; commercial use limited by its licence |
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 16,384 tokens per question (up to 262,144) | 18 GB (8-bit: 11 GB) | 0.29 s | - | entailment and science questions, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 16,384 tokens per question (up to 262,144) | 8-bit: 33 GB | - | - | as elephant-1; checked only as an 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 16,384 tokens per question (up to 262,144) | 5.0 GB (8-bit: 3.4 GB) | 0.07 s | - | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
-| H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 40,960 tokens per question | 11 GB (8-bit: 9 GB) | 0.12 s | - | sentiment, long states (the parts each question needs), images; read one-way for many questions on one state |
+| H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 131,072 tokens per question | 11 GB (8-bit: 9 GB; v1.4.2) | - | - | answer type, entailment, science questions, images, long states; calibrated, unsure answers read twice |
 | LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B) | 1.9B | text, images, many languages | 32,768 tokens per set of 16 questions (up to 128,000) | 5.3 GB | 0.04 s | 1.4x | small and fast, images; answers depend on which questions are asked together; commercial use limited by its licence |
 | LiquidAI's [d1-3B](https://huggingface.co/LiquidAI/d1-3B) | 3B | text, many languages | 32,768 tokens per question | 12 GB | 0.06 s | 1.1x | small and fast, many questions on one state; commercial use limited by its licence |
 | [laya](https://huggingface.co/convaiinnovations/laya) | 421M | English text | 512 tokens per question | 1.8 GB | 16 ms | 3.0x | topic classification of English text |
@@ -32,13 +33,13 @@ memory it needs. The README has a short version of this table.
 | Supersonic Labs' [Julia-1](https://huggingface.co/SupersonicLabs/Julia-1) | 144M | text, many languages | 8,192 tokens per question | 1.4 GB | 6 ms | 2.0x | emotion and routing with 2 to 20 options, long states |
 
 "Short request": one question about a state of about 250 tokens, on an
-Apple M5 Pro. "Speedup": the same request against the model's own PyTorch
+Apple M5 Pro, or an M2 Ultra where marked (not measured on the M5 Pro;
+the two Macs' times are not directly comparable). "Speedup": the same request against the model's own PyTorch
 code on the same Mac (MPS), with the same answers; across all measured
 requests it ranges from 1.4 to 6 times ([Speed](BENCHMARKS.md#speed-compared-with-pytorch)), except for
 d1-3B, whose own code is about as fast (0.9 to 1.2 times). Clef 27B's
 reference does not fit that Mac in bf16, so its speedup was measured on
-an M2 Ultra; pplx's was not measured (v1.2 not yet on speed either), nor
-H2O-Lightning's, whose release runs on vLLM with CUDA. d3-flash's own runtime was compared over a whole
+an M2 Ultra; pplx's was not measured, nor H2O-Lightning's, whose release runs on vLLM with CUDA. d3-flash's own runtime was compared over a whole
 test set, not per request: it took 2.9 times as long; GLiDE's code,
 with GLiDE-9B, 3.2 times (with GLiDE-0.8B, 7.1 times); Base Labs'
 engine, with elephant-1, 3.6 times as long. How the models
@@ -49,11 +50,15 @@ differ is [below](#how-they-read-a-request).
 By your Mac's memory, among the models measured on the
 [benchmarks](BENCHMARKS.md#accuracy):
 
-- **16 GB**: H2O-Lightning-4B, ahead of d1-3B on all five benchmarks
-  and the best of all on sentiment, with images and long states (read
-  one-way when many questions ask about one long state, then its 8-bit
-  copy); d1-3B, small and fast (0.06 s a question), or d1-2B, smaller
-  and faster still (0.04 s), with pictures, level with d1-3B; check
+- **16 GB**: pplx-decider-flash-v1.3 or H2O-Lightning-4B, both 4B with
+  images: pplx flash the best of all on sentiment (SST-5 61.7%) and
+  ahead of Jev on answer type (TREC 94.6%), H2O-Lightning ahead of it
+  on entailment (62.3% against 60.6%) and science questions (95.6%
+  against 94.4%), with states up to 131,072 tokens. For many questions
+  about one state, d3.1-nano (2B) reads the state once and is the best
+  of the 2B models on answer type, entailment and science questions;
+  d1-3B is small and fast (0.06 s a question), and d1-2B smaller and
+  faster still (0.04 s), with pictures, level with d1-3B; check
   their licence before commercial use. For entailment, an 8-bit copy
   of GLiDE-9B (9.3 GB to load, 11.9 GB at its peak on 40,000-token
   questions, at the edge of a 16 GB Mac's GPU working set): the full
@@ -67,18 +72,17 @@ By your Mac's memory, among the models measured on the
   level with it on entailment (74.2%) and better calibrated, for text;
   d3-flash next (64.3%).
 - **48 GB or more**: an 8-bit copy of Clef 27B (a little ahead of
-  clef-flash on entailment and calibration) or of pplx-decider-v1.2
-  (not measured yet; its v1.1 was the only local model close to Jev on
-  entailment).
+  clef-flash on entailment and calibration) or of pplx-decider-v1.3
+  (not measured yet; its v1.1 was close to Jev on entailment).
 - **Any Mac, many short texts**: laya for English topics,
   laya-multilingual for other languages (89.8% on TREC, in
   milliseconds); both are weak at entailment and science questions.
 
-pplx-decider-flash-v1.2, the model in the Studio's screenshots, fits
-16 GB Macs (9.1 GB) and asks all questions of a request in one pass; on
-the benchmarks it is close to the 27B pplx v1.1 on answer type (TREC
-93.6%) and second on sentiment (SST-5 60.6%, after H2O-Lightning-4B's
-61.4%). d3-mini (4B, 9.1
+pplx-decider-flash-v1.2, the model in the Studio's screenshots, is
+flash's previous release: it asks all questions of a request in one
+pass, where v1.3 reads each question on its own, a pass each; on the
+benchmarks v1.3 is level with it or a little ahead on all but
+entailment. d3-mini (4B, 9.1
 GB) is level with d3-flash at under half its size (ahead on answer type
 and sentiment, 5 points behind on entailment). Compare
 in the Studio, on your own examples, says more than any benchmark.
@@ -91,14 +95,16 @@ and all questions as one sequence, so the questions see each other and
 its input limit applies to the whole request; d3, GLiDE, Laya, Julia
 and pplx v1.1 read each question on its own, with the whole state, so their input
 limit applies per question and their time grows with the number of
-questions.
+questions. pplx v1.3 does too, with attention looking both ways over
+each question's sequence.
 d1 also reads each question on its own, but after the state, which it
 computes once per request, so more questions cost little; H2O-Lightning
 does the same when read one-way. Read two-way, its release's default,
 H2O-Lightning reads each question's whole prompt, state included, with
 attention looking both ways over it, so its time grows with the number
-of questions. Base Labs computes the state once too, reading it both ways, and
-then runs the questions together in one batch: each sees the state and
+of questions; v2.0 also reads an unsure answer a second time. Base Labs
+and d3.1-nano compute the state once too, reading it both ways, and then
+run the questions together in one batch: each sees the state and
 itself, never the other questions. d1 LFM3 reads the questions in sets of
 16, each set one sequence with the whole state, in which the state's
 tokens also see the set's questions; so its answers depend on which
@@ -181,32 +187,29 @@ reuse.
 
 ## pplx
 
-Perplexity's pplx-decider-v1.2 (27B, fine-tuned from Qwen3.8-27B, the
-same architecture as Clef 27B) and pplx-decider-flash-v1.2 (4B, on
-Qwen3.5-4B, distilled from the 27B) answer a whole request in one
-sequence: the state, then every question with its options, each followed
-by a marker where its answer is read out. Asking five questions costs
-about as much as asking one. Both take text and images and up to 255
-options or score levels.
+Perplexity's pplx-decider-v1.3 (27B, fine-tuned from Qwen3.8-27B, the
+same architecture as Clef 27B) and pplx-decider-flash-v1.3 (4B, on
+Qwen3.5-4B, distilled from the 27B) answer each question in its own
+sequence: the state (and its images), then that question with its
+options, followed by a marker where its answer is read out. The
+full-attention layers read the sequence both ways, so the state is read
+with the question in view. Questions do not see each other: an answer
+does not change when other questions are added, removed or reordered,
+and five questions take five times as long as one. Both take text and
+images and up to 255 options or score levels. This is the release's
+default reading (`separate`); its `isolated` reading, which shares the
+state between a request's questions at the cost of answers that shift
+with them, is not offered, nor its Locate questions (verbatim spans,
+from a separate adapter that `download` leaves out; a `locate` question
+is refused as an unknown type).
 
-Because they share one sequence, the questions see each other, and an
-answer can change when other questions are in the same request.
-Perplexity's cards say this helps when the questions are facets of one
-decision (select-all-that-apply options, steps of one routing decision)
-and hurts when they are independent candidates (documents, tools,
-function calls), more so for flash, which scores 60.1 on their Decision
-Index with one question per request and 58.9 with joint requests (the
-27B: 68.1 joint). For independent answers, send one question per request.
-
-The input limit applies to the sequence of a request: 32,768 tokens by
-default, the length the models were trained on, and up to 262,144 (the
-release's default, the backbone's context) with `--max-input-tokens`
-(Python: `max_input_tokens`). A request over the limit is answered in
-parts, as the release does: its questions are halved until each part
-fits, every part with the whole state and images. A question that does
-not fit alone is refused, naming it; input is never cut. Text in the
-request that looks like the prompt's special tokens is neutralized, as
-in the release, so a state cannot fake a marker.
+The input limit applies to each question's sequence: 32,768 tokens by
+default, and up to 262,144 (the backbone's context) with
+`--max-input-tokens` (Python: `max_input_tokens`). A question over the
+limit is refused, naming it and its token count; input is never cut.
+The input tokens of an answer count the state once per question. Text
+in the request that looks like the prompt's special tokens is
+neutralized, as in the release, so a state cannot fake a marker.
 
 | Copy | Disk | The fit check needs |
 |---|---|---|
@@ -217,26 +220,73 @@ in the release, so a state cannot fake a marker.
 | 27B, 8-bit | 28.2 GB | 31.0 GB: 48 GB Macs and up |
 | 27B, 4-bit | 15.3 GB | 16.9 GB: 32 GB Macs and up |
 
+flash v1.3 peaks at 11.1 GB in bf16 and 7.5 GB in 8-bit on the default
+`benchmark` lengths (up to 29,450 tokens). On an M2 Ultra one question
+about a 250-token state takes 0.23 s, about a 4,000-token state 2.3 s
+(8-bit 2.9 s), and five questions about a 15,000-token state 50 s
+(8-bit 62 s); the 8-bit copy saves memory, not time
+([Latency](BENCHMARKS.md#latency-benchmark)).
+
 `download --bits 8` or `--bits 4` stores a copy without keeping the
 full-size files, and [convert](CLI.md#quantizing-convert) writes one from a
 full download (also mixed precision); the decision head and the vision
 tower stay as released. Each image is scaled
 to at most 1.6 megapixels (about 1,600 tokens), the release's maximum,
 which `--max-image-mp` lowers. The vision tower loads with the first
-image request.
+image request, and a request's images are encoded once for all its
+questions.
+
+flash v1.3 matches the release's code token for token on a fixed test
+set, and its probabilities were compared with that code on small random
+models in both sizes' layouts and on its weights: in bf16 against the
+release's code in bf16, over 317 questions, the largest difference was
+0.082 per probability (mean 0.0017), on a question where the release's
+own code moves 0.040 between two ways of running it, and one near tie
+changed. The 27B v1.3 was not run. On the
+[accuracy benchmarks](BENCHMARKS.md#accuracy) flash v1.3 (bf16) is the
+best of all models on sentiment (SST-5 61.7%) and ahead of the 27B pplx
+v1.1 on answer type (TREC 94.6% against 94.0%), behind it on entailment
+(ANLI round 3 60.6% against 66.8%) and science questions (OpenBookQA
+94.4% against 96.8%). Against flash v1.2 it gains about a point on
+answer type and sentiment, loses 1.2 on entailment, and its
+probabilities are better calibrated.
+
+### pplx v1.2
+
+pplx-decider-v1.2 and pplx-decider-flash-v1.2, the previous release,
+still load (by repo id, at the commit they were checked against, or a
+folder or converted copy) and answer a whole request in one sequence:
+the state, then every question with its options, each followed by a
+marker where its answer is read out. Asking five questions costs about
+as much as asking one.
+
+Because they share one sequence, the questions see each other, and an
+answer can change when other questions are in the same request.
+Perplexity's cards say this helps when the questions are facets of one
+decision (select-all-that-apply options, steps of one routing decision)
+and hurts when they are independent candidates (documents, tools,
+function calls), more so for flash, which scores 60.1 on their Decision
+Index with one question per request and 58.9 with joint requests (the
+27B: 68.1 joint). For independent answers, send one question per
+request, or use v1.3.
+
+The input limit applies to the sequence of a request: 32,768 tokens by
+default, the length the models were trained on, and up to 262,144 with
+`--max-input-tokens`. A request over the limit is answered in parts, as
+the release does: its questions are halved until each part fits, every
+part with the whole state and images. A question that does not fit
+alone is refused, naming it. Copies, images and their sizes are as for
+v1.3.
 
 Both match the release's code token for token, request parts included,
-on a fixed test set; their probabilities were compared with that code on
-small random models in their layouts, and flash also on its weights:
-in bf16 against the release's code in bf16, the largest difference was
-0.058 per probability (mean 0.002), about what the release's own code
-varies between two runs, and the 8-bit copy chose the same answer for
-296 of 299 questions (the other three near ties). On the
-[accuracy benchmarks](BENCHMARKS.md#accuracy) flash (bf16) is close to the 27B
-pplx v1.1 on answer type (TREC 93.6% against 94.0%) and the best of all
-models on sentiment (SST-5 60.6%), behind it on entailment (61.8% against
-66.8%) and science questions (93.8% against 96.8%). Speed against the
-release, and the v1.2 27B on the benchmarks, have not been measured yet.
+on a fixed test set; flash in bf16 was within 0.058 per probability
+(mean 0.002) of the release's code in bf16, and its 8-bit copy chose
+the same answer for 296 of 299 questions (the other three near ties).
+On the [accuracy benchmarks](BENCHMARKS.md#accuracy) flash v1.2 (bf16)
+is close to the 27B pplx v1.1 on answer type (TREC 93.6% against 94.0%)
+and second of all models on sentiment (SST-5 60.6%), behind it on
+entailment (61.8% against 66.8%) and science questions (93.8% against
+96.8%). The v1.2 27B has not been measured on the benchmarks.
 
 ### pplx v1.1
 
@@ -253,16 +303,17 @@ five). On the [accuracy benchmarks](BENCHMARKS.md#accuracy) its 8-bit copy is th
 accurate local model overall, well ahead on entailment (ANLI round 3:
 66.8% against 55.2% for Clef 27B; Jev 70.2%). Perplexity reports a
 Decision Index of 61.6 for it (Jev: 57.9). By repo id it loads the
-release mlx-decision was checked against, not the later update to the
-repo, whose code reads larger images.
+commit mlx-decision was checked against, the release's tokenizer fix of
+2026-11-25.
 
 ## d3
 
 vLLM Semantic Router's Decision 3.0 models come in six sizes, all
 built on Qwen3.5 with text and images, with pplx v1.1's design and their own
 prompt: each question is its own sequence with the whole state and its
-images, and the answer is read out under letter codes. They answer up to
-255 options and 2 to 10 score levels. The input limit applies per
+images, and the answer is read out under letter codes. d3.1-nano, a
+newer 2B, reads the same prompt differently ([below](#d31-nano)). They
+answer up to 255 options and 2 to 10 score levels. The input limit applies per
 question: 32,768 tokens by default. The release sets no limit, so
 `--max-input-tokens` (Python: `max_input_tokens`) can raise it up to
 262,144, the backbone's context. Longer input is refused, never cut.
@@ -275,6 +326,7 @@ minutes.
 | [d3](https://huggingface.co/vllm-sr/d3) (27B) | 52 GB | as pplx: 96 GB Macs in bf16, 48 GB in 8-bit, 32 GB in 4-bit | - |
 | [d3-flash](https://huggingface.co/vllm-sr/d3-flash) (9B) | 16.8 GB | 18.5 GB: 32 GB Macs and up (8-bit 10.3 GB, 4-bit 5.9 GB: 16 GB Macs) | 0.23 s |
 | [d3-mini](https://huggingface.co/vllm-sr/d3-mini) (4B) | 9.1 GB | 10.0 GB: 16 GB Macs and up | 0.12 s |
+| [d3.1-nano](https://huggingface.co/vllm-sr/d3.1-nano) (2B) | 4.4 GB | 4.9 GB: 16 GB Macs and up | 0.14 s (M2 Ultra) |
 | [d3-nano](https://huggingface.co/vllm-sr/d3-nano) (2B) | 4.5 GB | 4.9 GB: 16 GB Macs and up | - |
 | [d3-lite](https://huggingface.co/vllm-sr/d3-lite) (0.8B) | 1.7 GB | 1.9 GB: 16 GB Macs and up | - |
 | [d3-edge](https://huggingface.co/vllm-sr/d3-edge) (0.6B) | 1.2 GB | 1.3 GB: 16 GB Macs and up | - |
@@ -313,6 +365,37 @@ smaller sizes agree with their releases on a sample of 26 questions
 (within 0.011 to 0.030; d3-nano 0.058 on one 255-option question, where
 its own release moves 0.026 between the Mac's GPU and CPU). d3 27B was
 not run.
+
+### d3.1-nano
+
+d3.1-nano has d3-nano's shape, tokenizer and prompt with new weights,
+and reads a request differently: the state (with its images) is
+computed once per request, the full-attention layers reading it both
+ways but never a question, and each question then continues from it,
+reading the state and itself both ways. So questions do not see each
+other, and more questions cost little: on an M2 Ultra five questions
+about a 15,000-token state take 4.4 s, one 4.2 s, where d3's other sizes
+read the state again for each question. The input limit, 32,768 tokens
+by default and up to 262,144, applies to the state plus each question;
+a token that joins the state's last character with the question's text
+counts as the question's, as in the release. It peaks at 6.3 GB in bf16
+on the default `benchmark` lengths. Images as for the other sizes;
+videos are refused.
+
+vLLM Semantic Router reports a Jev Decision Index of 62.96 for it (d3-nano:
+42.22), measured with an engine that reads each choice question in two
+option orders, the given one and its reverse, and averages them.
+mlx-decision reads one order, as the release's own runtime does by
+default, so that score is not quite what it answers here. Its prompt,
+the state's end and token ids match the release's runtime for every
+question of the test set; in bf16 its probabilities are within 0.018 of
+that runtime run in bf16 (mean 0.0010, 257 questions), with no changed
+answer. On the
+[accuracy benchmarks](BENCHMARKS.md#accuracy) it is far ahead of d3-nano
+on answer type (TREC 89.0% against 80.4%) and entailment (ANLI round 3
+58.5% against 48.1%), and of the 2B models the best on both and on
+science questions (OpenBookQA 89.0%); on sentiment (SST-5 51.4%) it
+stays at d3-nano's level, behind d1-2B and GLiDE-2B.
 
 ## GLiDE
 
@@ -447,14 +530,73 @@ top answers; it is not on the benchmarks.
 
 H2O.ai's H2O-Lightning-4B, built on Qwen3.5-4B, takes text and images and
 answers 1 to 255 options. `download` and loading by repo id take its
-release v1.4.2, the one mlx-decision was checked against, so a later
-release reaches you only with an mlx-decision that has checked it. A
-folder of the earlier v1.2.3 still loads, with that release's settings,
-read one-way only. Text is tokenized as H2O.ai trained the model, for
-both releases (before mlx-decision 1.2, Devanagari and vowelled Arabic
-were split differently).
+release v2.0.2, the one mlx-decision was checked against, so a later
+release reaches you only with an mlx-decision that has checked it.
+Folders of the earlier v1.4.2 and v1.2.3 still load and answer with
+their releases' settings ([below](#h2o-lightning-v142-and-v123)). Text
+is tokenized as H2O.ai trained the model, for every release.
 
-Each question is its own sequence, the system prompt, the state and its
+v2.0 asks each question in its own sequence, read two-way (as v1.4.2's
+default, below): the system prompt, the images, the state, then the
+question with its options under letters, and the answer is read at the
+letter. Then, as in the release:
+
+- Each answer is scaled by a temperature for its type (choices by their
+  number of options, yes/no, scores, image questions by their number of
+  images).
+- **Re-reads.** A choice or yes/no answer whose top is under 0.90 is
+  read a second time with the input given twice, and the two reads are
+  averaged, but only when the whole request is at most 2,000 tokens.
+  An image question whose top is under 0.80 is read again with its
+  images at up to 3.3 megapixels, and averaged.
+- **Calibration head.** A small model that H2O.ai fitted on about
+  500,000 answers reads four layers' hidden states and the answer's own
+  shape, and sharpens or flattens each choice and yes/no answer with up
+  to 26 options; it never changes which option is on top.
+- A yes/no answer less sure than 0.801 is reported at 0.801, the answer
+  unchanged.
+
+So an unsure answer on a short request costs a second pass, and an
+answer can change with the request's other questions: whether a text
+re-read happens depends on the whole request's length, and the head
+reads the request's input tokens. The input tokens of a response do not
+count the re-reads, as the release reports them. The head's training
+data includes Decision Index items, so H2O.ai's own Decision Index
+numbers for v2.0 are not a held-out measure.
+
+The release can also answer "I don't know": when a choice question has
+exactly one option meaning that ("I don't know", "not sure", "no idea"
+and the like) and the other options' top share is under 0.8, that
+option gets 0.8. The model's own probability for it is ignored. It is
+off by default; `--idk-below 0.8` (on `run`, `chat`, `server`, `web` and
+`mcp`; Python: `idk_below=0.8`) turns it on, with another cutoff if
+you like. Other models refuse the option.
+
+The input limit is 131,072 tokens per question. A state over 126,976
+tokens keeps its start and end, as in the release; a question still
+over the limit is refused. `--max-input-tokens` lowers the limit. Up to
+4 images per request, each scaled to at most 1,638,400 pixels; videos
+are refused. `--reading one-way` works as for v1.4.2, with the type
+temperatures and without the head, as the release answers from a
+one-way read. `training fit` refuses v2.0: its calibration head was
+fitted on the released model and would not match a fitted one. Its
+copies have v1.4.2's sizes; `convert` keeps the head's files.
+
+Its prompt, the letters it reads and the whole path above match the
+release's code (its shim, with transformers in place of vLLM) on small
+random models in its shape, every read of the test set within 0.000004.
+It has not yet been compared with that code on its released weights.
+On the
+[accuracy benchmarks](BENCHMARKS.md#accuracy) v2.0 is ahead of v1.4.2 on
+answer type (TREC 93.6% against 89.0%), entailment (ANLI round 3 62.3%
+against 60.4%, with less than half the calibration error) and science
+questions (OpenBookQA 95.6% against 93.0%), and behind it on sentiment
+(SST-5 59.1% against 61.4%).
+
+### H2O-Lightning v1.4.2 and v1.2.3
+
+v1.4.2 has v2.0's shape and none of its re-reads or head; v1.2.3 reads
+one-way only. Each question is its own sequence, the system prompt, the state and its
 images first. The release reads it in one of two ways, and so does
 mlx-decision (`--reading two-way|one-way` on `run`, `chat`, `server`,
 `web`, `mcp` and `benchmark`; Python: `reading=`):
@@ -520,10 +662,11 @@ scaled to at most 1,638,400 pixels as in the release (v1.2.3: 1,048,576;
 `--max-image-mp` does not apply), placed ahead of the text. The vision
 tower loads with the first image request.
 
-On the [accuracy benchmarks](BENCHMARKS.md#accuracy), read two-way, it is
-the best of all models on sentiment levels (SST-5: 61.4%) and ahead of
-clef-flash on entailment (ANLI round 3: 60.4% against 50.8%); v1.4.2 is
-ahead of v1.2.3 on all five (science questions: 93.0% against 84.6%).
+On the [accuracy benchmarks](BENCHMARKS.md#accuracy), read two-way,
+v1.4.2 scores 61.4% on sentiment levels (SST-5), second only to
+pplx-decider-flash-v1.3, and is ahead of clef-flash on entailment (ANLI
+round 3: 60.4% against 50.8%); it is ahead of v1.2.3 on all five
+(science questions: 93.0% against 84.6%).
 Its prompt and token ids match the release's code (its shim, with
 transformers in place of vLLM) for every question of the test set in
 both readings, long states included; in bf16 its probabilities are

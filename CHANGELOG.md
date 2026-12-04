@@ -8,6 +8,76 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- pplx-decider v1.3: `perplexity-ai/pplx-decider-flash-v1.3` (4B) and
+  `pplx-decider-v1.3` (27B) through the same API, `run`, `chat`,
+  `server`, `mcp`, `benchmark`, `training` and the Studio. Each question
+  is its own sequence with the whole state and its images, read both
+  ways in the full-attention layers, as the release's default reading
+  does: questions no longer influence each other's answers, at the cost
+  of a pass each (flash on an M2 Ultra, a 15,000-token state: 10.0 s for
+  one question, 49.9 s for five; v1.2 answered a request in one pass).
+  32,768 tokens per question by default, up to 262,144 with
+  `--max-input-tokens`; a longer question is refused, naming it, never
+  cut. Images as v1.2. The `download` menu offers them in place of v1.2,
+  pinned to the commits they were checked at, without the Locate adapter
+  (a `locate` question is refused as an unknown type). `training fit`
+  takes `readout` and `lora`; `convert` makes 8-bit, 4-bit and
+  mixed-precision copies. The token ids match the release's code for
+  every question of the test set; flash in bf16 is within 0.082 of that
+  code run in bf16 (mean 0.0017, 317 questions, one near tie changed).
+  On the five benchmarks flash v1.3 is the best of all models on
+  sentiment (SST-5 61.7%) and gains on v1.2 on answer type (TREC 94.6%)
+  and science questions, losing 1.2 points on entailment.
+- d3.1-nano (`vllm-sr/d3.1-nano`, 2B, text and images), in the `download`
+  menu beside d3-nano. It reads a request's state once, both ways, and
+  each question after it, so more questions cost little: on an M2
+  Ultra five questions about a 15,000-token state take 4.4 s, one 4.2 s.
+  Limits, images and training as for the other d3 sizes; videos are
+  refused. In bf16 it is within 0.018 of the release's runtime in bf16
+  (mean 0.0010, 257 questions, no changed answer). Its card's Decision
+  Index score averages two option orders; mlx-decision reads one, as
+  the release's runtime does by default. On the five benchmarks it is
+  far ahead of d3-nano on answer type (TREC 89.0% against 80.4%) and
+  entailment (ANLI round 3 58.5% against 48.1%), the best of the 2B
+  models on both.
+- H2O-Lightning-4B v2.0 (`h2oai/h2o-lightning-4b` at v2.0.2): its
+  release's whole default path. Answers are scaled by a temperature per
+  question type, a choice or yes/no answer under 0.90 is read again with
+  the input given twice when the whole request is at most 2,000 tokens,
+  an image question under 0.80 is read again with larger images, a
+  calibration head on four layers' hidden states sharpens or flattens
+  each choice and yes/no answer (never changing the top one), and the
+  yes/no floor (0.801) comes last. So an answer can depend on the
+  request's other questions, as in the release. Up to 131,072 tokens per
+  question; a longer state keeps its start and end. `--idk-below 0.8` on
+  `run`, `chat`, `server`, `web` and `mcp` (Python: `idk_below`) turns on
+  the release's "I don't know" rule, off by default. `training fit`
+  refuses v2.0 (its head was fitted on the released model); `convert`
+  keeps the head's files. Checked against the release's code on small
+  random models (every read within 0.000004), not yet on its released
+  weights. On the five benchmarks it is ahead of v1.4.2 on answer
+  type, entailment (with less than half the calibration error) and
+  science questions (TREC 93.6%, ANLI round 3 62.3%, OpenBookQA 95.6%),
+  and 2.3 points behind on sentiment.
+
+### Changed
+
+- `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.2
+  (before: v1.4.2). Folders holding v1.4.2 or v1.2.3 load and answer as
+  before.
+- pplx-decider-flash-v1.2 and pplx-decider-v1.2 leave the `download`
+  menu for v1.3; by repo id they still load and download, pinned to the
+  commits of their tokenizer fix of 2026-11-25, which they were checked
+  at. pplx v1.1 is pinned to its fix of the same day.
+- pplx v1.1 reads images up to 2048 x 2048 pixels worth (64 to 4,096
+  tokens each), as its release's code does since 2026-10-09 (before:
+  512 x 512); `--max-image-mp` lowers it.
+- `download` of Base Labs' models also fetches their `NOTICE`, and the
+  README states their licence as their cards now do: MIT for Baseten's
+  changes and Apache-2.0 for the Qwen3.5 base.
+
 ## [1.4.0] - 2026-11-30
 
 ### Added

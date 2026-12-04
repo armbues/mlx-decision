@@ -190,13 +190,26 @@ def test_h2o_lightning_is_pinned_to_the_checked_release():
     assert pinned_revision("Cloudflare/clef-flash") is None
 
 
-def test_pplx_v1_1_is_pinned_without_being_offered():
+def test_earlier_pplx_releases_are_pinned_without_being_offered():
     from mlx_decision.registry import known_models, pinned_revision
 
-    repo = "perplexity-ai/pplx-decider-v1.1-27b"
-    # The commit whose code the reference ran (the tokenizer fix of 2026-11-25).
-    assert pinned_revision(repo) == "61eca6f0005b60e4b5f673c51fa2fd0035071314"
-    assert repo not in [model.repo_id for model in known_models()]  # not in the menu
+    offered = [model.repo_id for model in known_models()]
+    # The commits whose code the references ran (the tokenizer fix of 2026-11-25).
+    for repo, checked in [
+        ("perplexity-ai/pplx-decider-v1.1-27b", "61eca6f0005b60e4b5f673c51fa2fd0035071314"),
+        ("perplexity-ai/pplx-decider-flash-v1.2", "281b36bf3a1107754a1c9ad5ae30851ac83579c3"),
+        ("perplexity-ai/pplx-decider-v1.2", "9ae201ab9bf1314b805c19ac4e8d58edcae41a0a"),
+    ]:
+        assert pinned_revision(repo) == checked
+        assert repo not in offered  # not in the menu
+    # v1.3 in the menu, at the commits its references ran.
+    assert pinned_revision("perplexity-ai/pplx-decider-flash-v1.3") == (
+        "3df8d577c17facbdc995536bfb65785f1582a1e6"
+    )
+    assert pinned_revision("perplexity-ai/pplx-decider-v1.3") == (
+        "1e8da83870a39a7213293b152d895c69ca8182e1"
+    )
+    assert pinned_revision("vllm-sr/d3.1-nano") == "2235850e24a41221d669e87578e87f845dd3388b"
 
 
 def test_a_pinned_repo_resolves_to_its_checked_commit_without_the_network(pinned, monkeypatch):

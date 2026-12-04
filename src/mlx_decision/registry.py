@@ -405,24 +405,30 @@ register_family(
     detect=lambda path: _letter_family(path) == "pplx",
     loader="mlx_decision.models.pplx.model:load",
     capabilities="mlx_decision.models.pplx.model:capabilities",
-    listing=Listing(
-        "pplx", "Perplexity", "whole requests in one pass, 4B and 27B; text and images"
-    ),
+    listing=Listing("pplx", "Perplexity", "a pass per question, 4B and 27B; text and images"),
     converter="mlx_decision.models.pplx.convert:convert",
-    # v1.1 still downloads by repo id, at the commit it was checked against
-    # (its tokenizer fix of 2026-11-25).
-    pins=(("perplexity-ai/pplx-decider-v1.1-27b", "61eca6f0005b60e4b5f673c51fa2fd0035071314"),),
+    # v1.1 and v1.2 still download by repo id, at the commits they were
+    # checked against (their tokenizer fix of 2026-11-25).
+    pins=(
+        ("perplexity-ai/pplx-decider-v1.1-27b", "61eca6f0005b60e4b5f673c51fa2fd0035071314"),
+        ("perplexity-ai/pplx-decider-flash-v1.2", "281b36bf3a1107754a1c9ad5ae30851ac83579c3"),
+        ("perplexity-ai/pplx-decider-v1.2", "9ae201ab9bf1314b805c19ac4e8d58edcae41a0a"),
+    ),
+    # v1.3: not the Locate adapter (``locate-span/``), which answers a
+    # question type outside the request format.
     known_models=(
         KnownModel(
-            "perplexity-ai/pplx-decider-flash-v1.2",
+            "perplexity-ai/pplx-decider-flash-v1.3",
             "pplx decider flash: Perplexity's 4B decision model (Qwen3.5), text and images",
             "9.1 GB",
+            revision="3df8d577c17facbdc995536bfb65785f1582a1e6",
         ),
         KnownModel(
-            "perplexity-ai/pplx-decider-v1.2",
+            "perplexity-ai/pplx-decider-v1.3",
             "pplx decider: Perplexity's 27B decision model (Qwen3.5), text and images; "
             "below 96 GB of memory it runs quantized (offered after picking it)",
             "52.2 GB",
+            revision="1e8da83870a39a7213293b152d895c69ca8182e1",
         ),
     ),
     # Not the training and evaluation files or the reference code.
@@ -469,6 +475,12 @@ register_family(
             "vllm-sr/d3-mini",
             "d3 mini: 4B (Qwen3.5), text and images",
             "9.1 GB",
+        ),
+        KnownModel(
+            "vllm-sr/d3.1-nano",
+            "d3.1 nano: 2B (Qwen3.5), text and images; reads the state once per request",
+            "4.4 GB",
+            revision="2235850e24a41221d669e87578e87f845dd3388b",
         ),
         KnownModel(
             "vllm-sr/d3-nano",

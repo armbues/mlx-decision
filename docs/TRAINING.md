@@ -664,6 +664,11 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
 | pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout` | each option's readout row and a bias, on the frozen network | rows and biases (kilobytes) | `calibrate`, `lora` |
 | Laya, Julia | `finetune` | the whole encoder and the marker head (`--head-only`: the head alone) | the encoder and head (Julia 0.3 GB, laya 0.8 GB) | `calibrate` |
 
+H2O-Lightning v2.0 is not fitted: its release's calibration head was
+fitted on the released model and would not match a fitted one, so
+`training fit` and the Studio refuse it with that reason. Its v1.4.2
+and v1.2.3 fit as above.
+
 - **`calibrate`** (every family): one temperature per question, and one
   bias per option when the question is asked the same way on every line
   and has enough examples ([The closing calibration](#the-closing-calibration)).
@@ -702,10 +707,11 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
   folder holds both. The loss runs through the model's own
   prompt and readout, as it answers; the vision tower runs once per
   image and stays frozen (d1 and GLiDE take no images). A pplx v1.2
-  request trains all its questions in its one pass; H2O-Lightning
+  request trains all its questions in its one pass, a v1.3 request each
+  question in its own; H2O-Lightning
   trains in the reading it is loaded with and its fit is served in
   that reading. Where serving computes a state once for several
-  questions (Base Labs, H2O-Lightning one-way, d1), training runs each
+  questions (Base Labs, d3.1-nano, H2O-Lightning one-way, d1), training runs each
   question's whole prompt, which gives the same answers at more
   compute for examples with many questions. AdamW 1e-4 (`--learning-rate`; above about
   3e-4 the fit breaks down), a short warm-up and a linear decay; rank 8

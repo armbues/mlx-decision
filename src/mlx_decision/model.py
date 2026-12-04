@@ -271,15 +271,19 @@ def load(model: str | Path, *, check_memory: bool = True, **options) -> Decision
     (default 16,384; longer states are truncated), ``vision=True`` to load the
     vision tower now rather than with the first image request, and
     ``max_image_pixels`` (default 2**21; larger images are shrunk, None keeps
-    only the processor's own maximum). For pplx v1.2: ``max_input_tokens``
-    (default 32,768 per request, at most 262,144; a longer request is
-    answered in parts of its questions, a question that does not fit alone
-    is refused), ``vision`` and ``max_image_pixels`` (default and maximum
-    the release's 1,638,400); for pplx v1.1: ``max_input_tokens`` (default
+    only the processor's own maximum). For pplx v1.3: ``max_input_tokens``
+    (default 32,768 per question, at most 262,144; each question is its own
+    sequence with the whole state, a question over the limit is refused),
+    ``vision`` and ``max_image_pixels`` (default and maximum the release's
+    1,638,400); for pplx v1.2: ``max_input_tokens`` (default 32,768 per
+    request, at most 262,144; a longer request is answered in parts of its
+    questions, a question that does not fit alone is refused), ``vision``
+    and ``max_image_pixels`` as v1.3; for pplx v1.1: ``max_input_tokens`` (default
     and maximum 8,192 per question; longer input is refused). For d3:
     ``max_input_tokens`` (default 32,768 per question, at most 262,144;
     longer input is refused), ``vision`` as for Clef and ``max_image_pixels``
-    (default and maximum the release's 1,638,400). For Base Labs:
+    (default and maximum the release's 1,638,400); d3.1-nano reads a
+    request's state once and each question after it. For Base Labs:
     ``max_input_tokens`` (default 16,384 per question, at most 262,144;
     longer input is refused), ``vision`` as for Clef and ``max_image_pixels``
     (default and maximum the releases' 16,777,216). For H2O-Lightning:

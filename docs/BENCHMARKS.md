@@ -4,7 +4,8 @@ The full measurements behind the numbers in the README. All were taken on an
 Apple M5 Pro (20-core GPU) with 64 GB, macOS 26, torch 2.14.1 and
 transformers 5.18.0 for the PyTorch side, except Clef 27B in bf16, which
 needs more memory and ran on an Apple M2 Ultra with 192 GB (macOS 26.7,
-torch 2.14.1, transformers 5.19.0). Times are medians per request,
+torch 2.14.1, transformers 5.19.0), and the latency of pplx flash v1.3
+and d3.1-nano, also measured there. Times are medians per request,
 end to end from the request to the probabilities (input encoding and image
 preprocessing included), after a warm-up.
 
@@ -90,8 +91,9 @@ the memory.
 
 Not measured for v1.1: the release's code loads the 27B in float32 on a
 Mac (about 104 GB). `scripts/pplx_parity_bundle.py` writes the same kind
-of bundle as for Clef 27B, for a Mac that has the memory. v1.2 and flash
-have not been measured yet.
+of bundle as for Clef 27B, for a Mac that has the memory. v1.2, v1.3 and
+their flash models have not been measured against their releases' code
+for speed.
 
 ### d3-flash
 
@@ -291,6 +293,29 @@ state once per question:
 | 7,350 | 5 | 37,201 | 101 s | 94.4 s |
 | Peak memory | | | 29.1 GB | 17.1 GB |
 
+pplx-decider-flash-v1.3 in bf16 and as an 8-bit copy, on an Apple M2
+Ultra with 192 GB (macOS 26.7, mlx 0.32.4), the same way
+(`--question-counts 1,5 --repeats 3`; the longest length, 29,450, is
+90% of the default 32,768-token limit). Each question is its own pass
+over the state and itself, so five take five times as long as one, and
+input tokens count the state once per question:
+
+| State tokens | Questions | Input tokens | bf16 | 8-bit |
+|---|---|---|---|---|
+| 250 | 1 | 320 | 0.230 s | 0.231 s |
+| 250 | 5 | 1,641 | 1.19 s | 1.22 s |
+| 1,000 | 1 | 1,071 | 0.616 s | 0.736 s |
+| 1,000 | 5 | 5,396 | 3.08 s | 3.68 s |
+| 4,000 | 1 | 4,075 | 2.30 s | 2.89 s |
+| 4,000 | 5 | 20,416 | 11.5 s | 14.5 s |
+| 15,000 | 1 | 15,091 | 9.96 s | 12.3 s |
+| 15,000 | 5 | 75,496 | 49.9 s | 61.7 s |
+| 29,450 | 1 | 29,563 | 24.0 s | 28.7 s |
+| 29,450 | 5 | 147,856 | 120 s | 144 s |
+| Peak memory | | | 11.1 GB | 7.5 GB |
+
+The 8-bit copy is 19-26% slower from 1,000 tokens on.
+
 d3-flash in bf16 and as an 8-bit copy, and d3-mini in bf16, the same
 way (`--question-counts 1,5 --repeats 3`; the longest length, 29,450, is 90% of
 the default 32,768-token limit):
@@ -314,6 +339,24 @@ Longer input, d3-flash in bf16, one question (`--lengths
 and 16.2 GB, 33,032 tokens 27.6 s and 19.1 GB, 131,855 tokens 317 s and
 31.9 GB. Above the weights (14.8 GB) memory grows by about 136 KB a
 token.
+
+d3.1-nano in bf16, on the M2 Ultra, the same way. It computes the state
+once per request and runs the questions off it, so more questions cost
+little, and input tokens count the state once:
+
+| State tokens | Questions | Input tokens | bf16 |
+|---|---|---|---|
+| 250 | 1 | 342 | 0.138 s |
+| 250 | 5 | 567 | 0.202 s |
+| 1,000 | 1 | 1,095 | 0.309 s |
+| 1,000 | 5 | 1,320 | 0.378 s |
+| 4,000 | 1 | 4,112 | 1.01 s |
+| 4,000 | 5 | 4,337 | 1.09 s |
+| 15,000 | 1 | 15,170 | 4.16 s |
+| 15,000 | 5 | 15,395 | 4.37 s |
+| 29,450 | 1 | 29,697 | 9.80 s |
+| 29,450 | 5 | 29,922 | 10.2 s |
+| Peak memory | | | 6.3 GB |
 
 GLiDE in bf16, the same way (`--question-counts 1,5 --repeats 3`; the
 longest length, 36,000, is 90% of the default 40,000-token limit). Each
@@ -487,6 +530,9 @@ the whole state, so the input tokens count the state once per question:
 
 Throughput: clef-flash about 1,550-1,850 tokens per second, Clef 27B
 (8-bit) about 360-400, pplx about 370-460 (8-bit) and 380-420 (4-bit),
+pplx flash v1.3 about 1,230-1,780 (bf16) and 1,030-1,470 (8-bit) and
+d3.1-nano about 2,500-4,100 (bf16; the questions share the state) on
+the M2 Ultra,
 d3-flash about 1,150-1,800 (bf16) and 1,050-1,450 (8-bit), d3-mini
 about 1,600-2,800,
 elephant-1 about 1,200-1,750 and joey-1 about 4,900-7,600 (bf16; the
@@ -690,6 +736,23 @@ probability.
   margins 0.03, 0 and 0); the release reports up to 0.059 between two
   runs of its own reference code. 8-bit copy: largest 0.142, mean
   0.0034, the same top answer for 296 (margins 0.02, 0 and 0).
+- pplx v1.3 and flash: 124 requests (v1.2's set plus 10 of their own:
+  the request format's separator and marker in every field, its context
+  end and a lone NUL in the state, states starting or ending in
+  whitespace, an empty state, combining marks, missing and empty
+  instructions, six questions on one state, a question over the limit
+  alone) against the release's own code in its default (`separate`) reading,
+  each question its own sequence. With the release's tokenizer every
+  question's sequence, marker and token count are the same, and the
+  same 4 requests are refused (3 with a question over the limit, one
+  with the context end in its state). Probabilities on small random
+  models in both sizes' layouts, on the CPU: within 0.00001. Flash on
+  its weights, on the M2 Ultra: the 110 requests whose sequences have at
+  most 4,096 tokens (317 questions), the release's code in bf16 on MPS
+  against mlx-decision: largest difference 0.082 per probability, mean
+  0.0017, one near tie changed (margin 0.023); on that question the
+  release's own code moves 0.040 between answering it alone and in a
+  batch. The 27B was not run.
 - d3-flash: 108 requests (the 97 above plus 11 of its own: null, empty
   and whitespace states, empty instructions and option descriptions,
   score levels of mixed types, duplicate and empty levels, 11 levels, an
@@ -707,6 +770,21 @@ probability.
   d3-lite 0.027, d3-edge 0.030, d3-nano 0.058 (one 255-option question
   where its release moves 0.026 between MPS and CPU; elsewhere within
   0.025). d3 27B was not run.
+- d3.1-nano: 123 requests (d3-flash's 108 plus 15 of its own, where
+  the state's end matters: states ending in punctuation, a CJK full
+  stop, an emoji, a newline or spaces, empty, JSON and number states,
+  two with images, nine questions, questions of different lengths, 255
+  options beside others) against the release's runtime, its default path (the state
+  once, each question on it) checked against its own reference path
+  (each question's whole prompt with the block mask) within 0.000002.
+  The prompt, where the state ends (4 requests where a token joins the
+  state's last character with the question) and token ids are the same
+  for every question. On a small random model with the release's files,
+  on the CPU: within 0.00001, through mlx-decision's state-once pass and
+  through one pass per question with the block mask. In bf16 on MPS, on
+  the M2 Ultra, the 109 requests whose prompts have at most 4,096
+  tokens (257 questions): largest difference 0.018, mean 0.0010, no
+  changed answer.
 - GLiDE: 122 text requests (the 50 text requests of the 63 above, the 34
   below, and 38 of its own: every question type three times in one
   request, option descriptions equal to their keys, as numbers, objects
@@ -768,6 +846,18 @@ probability.
   two-way check requests are answered within its own tolerance (0.05).
   On a small random model in the release's layout, on the CPU, both
   readings: within 0.00001. v1.2.3 keeps its own small-model check.
+- H2O-Lightning v2.0: 121 requests (v1.4.2's set plus 17 of its own:
+  re-reads switched on and off by the 2,000-token gate, two questions
+  under it alone and over it together, 21, 26 and 27 options, "I don't
+  know" options by text, by name, two of them and alone, yes/no
+  questions with their own `threshold`, a JSON state, image re-reads, a state
+  cut at 127,053 tokens) against the release's shim, with transformers
+  in vLLM's place and a random calibration head in the release's
+  format on a small random model in its layout. The prompts and input
+  tokens are the same for every request, the same 2 are refused, and
+  every read, re-read, head input and answer of the 106 requests read
+  on the CPU is within 0.000004 (151 text and 41 image re-reads, 191
+  answers through the head). Not yet compared on the released weights.
 - d1-2B: 118 requests (the 63 of the set above, 13 with pictures; the 34
   text requests below; 21 of its own: 16, 17 and 33 questions, the same
   questions in two orders, 26 / 27 / 54 / 255 options, single-letter and
@@ -842,46 +932,61 @@ Accuracy / macro-F1 / ECE (expected calibration error of the top
 probability, lower is better), in percent; for SST-5 also the mean
 absolute error of the expected level, in levels. A `noul` answer counts
 as yes at a probability of 0.5 or more; a `score` answer's most likely
-level is its prediction. clef-flash, pplx-decider-flash-v1.2, d3-flash,
-GLiDE-9B, GLiDE-2B, elephant-1, joey-1, H2O-Lightning, d1-2B and d1-3B
-ran in bf16, Clef 27B and pplx v1.1 as 8-bit copies; H2O-Lightning is
-its release v1.4.2, read two-way, its default; Jev is TypeSafe AI's hosted model
+level is its prediction. clef-flash, pplx-decider-flash-v1.3, d3-flash,
+d3.1-nano, GLiDE-9B, GLiDE-2B, elephant-1, joey-1, H2O-Lightning, d1-2B
+and d1-3B ran in bf16, Clef 27B and pplx v1.1 as 8-bit copies;
+H2O-Lightning is its release v2.0.2 on its default path (re-reads and
+calibration head). pplx-decider-flash-v1.3, d3.1-nano and H2O-Lightning
+v2.0 ran on an M2 Ultra, the others on the M5 Pro. Jev is TypeSafe AI's hosted model
 (`typesafe/jev-1.14.0`, run on 2026-10-20), and its column needs a Jev
 account.
 
-| Benchmark | clef-flash | clef (8-bit) | pplx v1.1 (8-bit) | pplx-decider-flash-v1.2 | d3-flash | GLiDE-9B | GLiDE-2B | elephant-1 | joey-1 | H2O-Lightning-4B v1.4.2 | d1-2B | d1-3B | laya | laya-typed-decisions | laya-multilingual | Julia-1 | Jev |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| TREC | 96.8 / 95.5 / 4.5 | 96.4 / 94.5 / 2.8 | 94.0 / 93.7 / 3.3 | 93.6 / 92.3 / 5.1 | 85.8 / 87.3 / 3.5 | 87.4 / 88.3 / 2.5 | 87.8 / 88.9 / 3.3 | 89.6 / 89.3 / 3.3 | 80.0 / 73.4 / 16.3 | 89.0 / 88.5 / 4.9 | 88.2 / 87.9 / 5.9 | 86.6 / 86.8 / 5.5 | 79.0 / 76.9 / 2.9 | 78.8 / 77.2 / 14.3 | 89.8 / 87.2 / 4.0 | 16.0 / 14.0 / 63.1 | 92.8 / 92.6 / 3.6 |
-| TweetEval Offensive | 84.0 / 78.1 / 9.5 | 84.8 / 81.0 / 8.0 | 84.9 / 79.6 / 4.0 | 83.7 / 77.9 / 3.5 | 83.8 / 77.7 / 3.6 | 85.1 / 80.9 / 2.3 | 85.2 / 79.4 / 7.7 | 82.4 / 75.9 / 5.0 | 85.6 / 80.5 / 2.7 | 85.1 / 80.0 / 5.1 | 84.9 / 80.7 / 3.5 | 83.1 / 78.7 / 5.3 | 77.8 / 61.9 / 7.7 | 80.1 / 68.4 / 7.3 | 79.2 / 71.9 / 4.1 | 38.8 / 37.9 / 43.0 | 80.0 / 77.3 / 4.0 |
-| ANLI round 3 | 50.8 / 50.5 / 20.7 | 55.2 / 54.7 / 16.8 | 66.8 / 67.0 / 9.4 | 61.8 / 61.8 / 15.4 | 64.3 / 64.5 / 11.4 | 74.2 / 74.3 / 3.1 | 56.2 / 56.1 / 20.2 | 74.5 / 74.4 / 5.9 | 56.5 / 56.2 / 17.7 | 60.4 / 60.5 / 16.7 | 52.2 / 52.4 / 12.5 | 55.7 / 55.8 / 16.6 | 39.5 / 39.4 / 42.0 | 38.5 / 37.8 / 32.2 | 35.5 / 35.3 / 50.8 | 33.2 / 31.3 / 51.3 | 70.2 / 70.5 / 11.2 |
-| OpenBookQA | 95.4 / 95.4 / 3.8 | 95.4 / 95.4 / 2.9 | 96.8 / 96.7 / 1.4 | 93.8 / 93.7 / 2.5 | 95.2 / 95.2 / 2.4 | 95.6 / 95.6 / 4.7 | 85.8 / 85.7 / 2.3 | 96.8 / 96.8 / 1.7 | 83.0 / 82.9 / 3.3 | 93.0 / 92.9 / 3.5 | 86.2 / 86.3 / 6.6 | 86.2 / 85.9 / 4.5 | 39.2 / 38.3 / 11.5 | 41.4 / 40.9 / 3.2 | 29.2 / 28.8 / 19.8 | 33.2 / 32.8 / 48.2 | 96.0 / 95.9 / 2.3 |
-| SST-5 | 57.6 / 55.1 / 10.9 / 0.51 | 57.6 / 53.3 / 3.5 / 0.51 | 58.0 / 52.9 / 5.2 / 0.47 | 60.6 / 59.7 / 13.5 / 0.50 | 57.2 / 52.4 / 2.5 / 0.50 | 60.1 / 56.3 / 5.5 / 0.47 | 54.5 / 50.1 / 11.0 / 0.54 | 53.9 / 51.2 / 10.0 / 0.52 | 43.7 / 43.9 / 5.8 / 0.67 | 61.4 / 59.6 / 3.0 / 0.48 | 56.3 / 52.8 / 2.3 / 0.54 | 56.8 / 54.3 / 1.6 / 0.54 | 35.1 / 27.6 / 31.2 / 0.99 | 44.3 / 38.4 / 7.0 / 0.68 | 27.7 / 16.8 / 58.4 / 1.40 | 36.7 / 32.2 / 41.7 / 0.82 | 57.2 / 55.1 / 16.2 / 0.50 |
+| Benchmark | clef-flash | clef (8-bit) | pplx v1.1 (8-bit) | pplx-decider-flash-v1.3 | d3-flash | d3.1-nano | GLiDE-9B | GLiDE-2B | elephant-1 | joey-1 | H2O-Lightning-4B v2.0 | d1-2B | d1-3B | laya | laya-typed-decisions | laya-multilingual | Julia-1 | Jev |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| TREC | 96.8 / 95.5 / 4.5 | 96.4 / 94.5 / 2.8 | 94.0 / 93.7 / 3.3 | 94.6 / 93.3 / 2.5 | 85.8 / 87.3 / 3.5 | 89.0 / 89.0 / 6.4 | 87.4 / 88.3 / 2.5 | 87.8 / 88.9 / 3.3 | 89.6 / 89.3 / 3.3 | 80.0 / 73.4 / 16.3 | 93.6 / 92.6 / 2.6 | 88.2 / 87.9 / 5.9 | 86.6 / 86.8 / 5.5 | 79.0 / 76.9 / 2.9 | 78.8 / 77.2 / 14.3 | 89.8 / 87.2 / 4.0 | 16.0 / 14.0 / 63.1 | 92.8 / 92.6 / 3.6 |
+| TweetEval Offensive | 84.0 / 78.1 / 9.5 | 84.8 / 81.0 / 8.0 | 84.9 / 79.6 / 4.0 | 84.3 / 77.8 / 2.8 | 83.8 / 77.7 / 3.6 | 84.1 / 78.2 / 4.3 | 85.1 / 80.9 / 2.3 | 85.2 / 79.4 / 7.7 | 82.4 / 75.9 / 5.0 | 85.6 / 80.5 / 2.7 | 84.7 / 79.0 / 5.0 | 84.9 / 80.7 / 3.5 | 83.1 / 78.7 / 5.3 | 77.8 / 61.9 / 7.7 | 80.1 / 68.4 / 7.3 | 79.2 / 71.9 / 4.1 | 38.8 / 37.9 / 43.0 | 80.0 / 77.3 / 4.0 |
+| ANLI round 3 | 50.8 / 50.5 / 20.7 | 55.2 / 54.7 / 16.8 | 66.8 / 67.0 / 9.4 | 60.6 / 60.8 / 14.6 | 64.3 / 64.5 / 11.4 | 58.5 / 58.6 / 15.9 | 74.2 / 74.3 / 3.1 | 56.2 / 56.1 / 20.2 | 74.5 / 74.4 / 5.9 | 56.5 / 56.2 / 17.7 | 62.3 / 62.5 / 7.8 | 52.2 / 52.4 / 12.5 | 55.7 / 55.8 / 16.6 | 39.5 / 39.4 / 42.0 | 38.5 / 37.8 / 32.2 | 35.5 / 35.3 / 50.8 | 33.2 / 31.3 / 51.3 | 70.2 / 70.5 / 11.2 |
+| OpenBookQA | 95.4 / 95.4 / 3.8 | 95.4 / 95.4 / 2.9 | 96.8 / 96.7 / 1.4 | 94.4 / 94.3 / 2.4 | 95.2 / 95.2 / 2.4 | 89.0 / 88.8 / 3.3 | 95.6 / 95.6 / 4.7 | 85.8 / 85.7 / 2.3 | 96.8 / 96.8 / 1.7 | 83.0 / 82.9 / 3.3 | 95.6 / 95.6 / 3.5 | 86.2 / 86.3 / 6.6 | 86.2 / 85.9 / 4.5 | 39.2 / 38.3 / 11.5 | 41.4 / 40.9 / 3.2 | 29.2 / 28.8 / 19.8 | 33.2 / 32.8 / 48.2 | 96.0 / 95.9 / 2.3 |
+| SST-5 | 57.6 / 55.1 / 10.9 / 0.51 | 57.6 / 53.3 / 3.5 / 0.51 | 58.0 / 52.9 / 5.2 / 0.47 | 61.7 / 60.2 / 6.0 / 0.47 | 57.2 / 52.4 / 2.5 / 0.50 | 51.4 / 50.7 / 3.1 / 0.59 | 60.1 / 56.3 / 5.5 / 0.47 | 54.5 / 50.1 / 11.0 / 0.54 | 53.9 / 51.2 / 10.0 / 0.52 | 43.7 / 43.9 / 5.8 / 0.67 | 59.1 / 56.2 / 3.3 / 0.48 | 56.3 / 52.8 / 2.3 / 0.54 | 56.8 / 54.3 / 1.6 / 0.54 | 35.1 / 27.6 / 31.2 / 0.99 | 44.3 / 38.4 / 7.0 / 0.68 | 27.7 / 16.8 / 58.4 / 1.40 | 36.7 / 32.2 / 41.7 / 0.82 | 57.2 / 55.1 / 16.2 / 0.50 |
 
 Notes:
 - No model refused an example or had its input cut: every state fits
   every model's limit, and every option list fits Julia's 2 to 20 options.
 - Clef 27B gains on clef-flash mainly on entailment and calibration; pplx
   v1.1 is close to Jev on ANLI round 3, with d3-flash, at 9B, 2.5 points
-  behind it there (and 1.6 on OpenBookQA). H2O-Lightning v1.4.2, at 4B,
-  is the best of all on SST-5 (61.4, macro-F1 59.6), ahead of clef-flash
-  on ANLI round 3 and level with pplx-decider-flash-v1.2, the other 4B,
-  on OpenBookQA (93.0 against 93.8); its
-  previous release, v1.2.3, scored lower on every benchmark (TREC 85.2,
-  Offensive 82.1, ANLI round 3 59.9, OpenBookQA 84.6, SST-5 57.3).
-  d1-3B, at 3B, trails it everywhere, with the lowest calibration error
-  on SST-5 (1.6).
+  behind it there (and 1.6 on OpenBookQA). H2O-Lightning v2.0, at 4B,
+  is level with GLiDE-9B and close to Jev on OpenBookQA (95.6), ahead of
+  Jev on TREC (93.6 against 92.8) and of both Clef models on ANLI round
+  3 (62.3), with less than half its previous release's calibration
+  error there (7.8 against 16.7). Against v1.4.2 (TREC 89.0, Offensive
+  macro-F1 80.0, ANLI round 3 60.4, OpenBookQA 93.0, SST-5 61.4) it
+  gains on answer type, entailment and science questions and loses 2.3
+  points on sentiment; v1.2.3 scored lower than both on every benchmark
+  (TREC 85.2, Offensive 82.1, ANLI round 3 59.9, OpenBookQA 84.6, SST-5
+  57.3). d1-3B, at 3B, trails v2.0 everywhere, with the lowest
+  calibration error on SST-5 (1.6).
 - d1-2B, at 1.9B, is level with d1-3B: ahead on TREC (88.2 against 86.6)
-  and Offensive (84.9, with pplx v1.1 behind only joey-1 and
-  H2O-Lightning), level on OpenBookQA and SST-5, behind on ANLI
+  and Offensive (84.9, level with pplx v1.1, behind joey-1 and the
+  GLiDE models), level on OpenBookQA and SST-5, behind on ANLI
   round 3 (52.2 against 55.7). Its answers depend on which questions
   share a set of 16 and their order (each question here was asked
   alone).
-- pplx-decider-flash-v1.2, at 4B, is close to the 27B pplx v1.1 on TREC
-  (93.6 against 94.0) and second on SST-5 (60.6, macro-F1 59.7), though
-  less well calibrated there (13.5); it trails the 27B by 5 points
-  on ANLI round 3 and 3 on OpenBookQA. Each example was asked as a request
-  with one question, so its joint reading of several questions plays no
-  part here.
+- pplx-decider-flash-v1.3, at 4B, is the best of all on SST-5 (61.7,
+  macro-F1 60.2) and ahead of the 27B pplx v1.1 on TREC (94.6 against
+  94.0); it trails the 27B by 6 points on ANLI round 3 and 2.4 on
+  OpenBookQA. Against flash v1.2 (TREC 93.6, Offensive macro-F1 77.9,
+  ANLI round 3 61.8, OpenBookQA 93.8, SST-5 60.6) it gains about a
+  point on answer type and sentiment and 0.6 on science questions,
+  loses 1.2 on entailment, and is better calibrated on sentiment (ECE
+  6.0 against 13.5) and answer type (2.5 against 5.1). Each example was
+  asked as a request with one question, so how v1.2 and v1.3 read
+  several questions plays no part here.
+- d3.1-nano, at 2B, is well ahead of d3-nano, its predecessor, on
+  answer type (89.0 against 80.4) and entailment (58.5 against 48.1,
+  with about half the calibration error), a little ahead on offensive
+  language, level on science questions and sentiment. Of the 2B models
+  it is the best on answer type, entailment and science questions
+  (OpenBookQA 89.0), and behind GLiDE-2B and d1-2B on sentiment (51.4).
 - elephant-1, at 9B, is one of the two local models ahead of Jev on
   ANLI round 3 (74.5 against 70.2, calibration error 5.9; the other is
   GLiDE-9B, below), level with
@@ -892,9 +997,9 @@ Notes:
   known.
 - GLiDE-9B, at 9B, is level with elephant-1 on ANLI round 3 (74.2
   against 74.5, ahead of Jev, with a calibration error of 3.1), close
-  to Jev on OpenBookQA (95.6 against 96.0) and third on SST-5 (60.1,
-  behind H2O-Lightning and pplx-decider-flash-v1.2; with pplx v1.1 the
-  lowest mean level error, 0.47). Against d3-flash, the same backbone,
+  to Jev on OpenBookQA (95.6 against 96.0) and second on SST-5 (60.1,
+  behind pplx-decider-flash-v1.3; with it and pplx v1.1 the lowest mean
+  level error, 0.47). Against d3-flash, the same backbone,
   it is ahead on every benchmark. Its model card does not name its
   training data. GLiDE-2B is level with it on TREC and Offensive and
   ahead of d3-nano, d3's 2B, on all but OpenBookQA (85.8 against
@@ -910,27 +1015,32 @@ Notes:
   answers 453 of 500 questions with its first two options.
 - Run times on the M5 Pro, for the whole suite: Laya and Julia under a
   minute, d1-2B 2 minutes, d1-3B 3, joey-1 5, pplx-decider-flash-v1.2 6,
-  GLiDE-2B 3, H2O-Lightning 6, d3-flash 13, GLiDE-9B 16, elephant-1 19,
-  clef-flash 22,
+  GLiDE-2B 3, H2O-Lightning v1.4.2 6, d3-flash 13, GLiDE-9B 16,
+  elephant-1 19, clef-flash 22,
   pplx v1.1 (8-bit) 44,
-  Clef 27B (8-bit) 74.
+  Clef 27B (8-bit) 74. On the M2 Ultra: d3.1-nano 7,
+  pplx-decider-flash-v1.3 11, H2O-Lightning v2.0 18 (its re-reads).
 
 d3's smaller sizes, in bf16 as released, beside d3-flash (same metrics;
 whole suite in 6 minutes for d3-mini, 3 for d3-nano, 1.3 for d3-lite,
-under a minute for d3-edge):
+under a minute for d3-edge; d3.1-nano 7 on the M2 Ultra):
 
-| Benchmark | d3-flash (9B) | d3-mini (4B) | d3-nano (2B) | d3-lite (0.8B) | d3-edge (0.6B) |
-|---|---|---|---|---|---|
-| TREC | 85.8 / 87.3 / 3.5 | 86.2 / 86.3 / 3.2 | 80.4 / 82.4 / 6.4 | 67.4 / 72.0 / 17.8 | 73.8 / 72.3 / 8.0 |
-| TweetEval Offensive | 83.8 / 77.7 / 3.6 | 84.4 / 78.5 / 2.9 | 83.1 / 76.3 / 5.3 | 82.7 / 77.3 / 1.9 | 77.2 / 73.8 / 3.2 |
-| ANLI round 3 | 64.3 / 64.5 / 11.4 | 59.2 / 59.5 / 16.3 | 48.1 / 48.1 / 28.8 | 41.1 / 41.0 / 31.9 | 37.9 / 36.4 / 35.2 |
-| OpenBookQA | 95.2 / 95.2 / 2.4 | 93.8 / 93.7 / 2.5 | 88.2 / 88.0 / 3.1 | 73.8 / 73.5 / 8.0 | 57.8 / 57.6 / 17.3 |
-| SST-5 | 57.2 / 52.4 / 2.5 / 0.50 | 58.5 / 56.4 / 4.5 / 0.50 | 52.1 / 47.5 / 3.9 / 0.56 | 47.6 / 40.7 / 4.5 / 0.60 | 42.5 / 34.7 / 8.3 / 0.69 |
+| Benchmark | d3-flash (9B) | d3-mini (4B) | d3.1-nano (2B) | d3-nano (2B) | d3-lite (0.8B) | d3-edge (0.6B) |
+|---|---|---|---|---|---|---|
+| TREC | 85.8 / 87.3 / 3.5 | 86.2 / 86.3 / 3.2 | 89.0 / 89.0 / 6.4 | 80.4 / 82.4 / 6.4 | 67.4 / 72.0 / 17.8 | 73.8 / 72.3 / 8.0 |
+| TweetEval Offensive | 83.8 / 77.7 / 3.6 | 84.4 / 78.5 / 2.9 | 84.1 / 78.2 / 4.3 | 83.1 / 76.3 / 5.3 | 82.7 / 77.3 / 1.9 | 77.2 / 73.8 / 3.2 |
+| ANLI round 3 | 64.3 / 64.5 / 11.4 | 59.2 / 59.5 / 16.3 | 58.5 / 58.6 / 15.9 | 48.1 / 48.1 / 28.8 | 41.1 / 41.0 / 31.9 | 37.9 / 36.4 / 35.2 |
+| OpenBookQA | 95.2 / 95.2 / 2.4 | 93.8 / 93.7 / 2.5 | 89.0 / 88.8 / 3.3 | 88.2 / 88.0 / 3.1 | 73.8 / 73.5 / 8.0 | 57.8 / 57.6 / 17.3 |
+| SST-5 | 57.2 / 52.4 / 2.5 / 0.50 | 58.5 / 56.4 / 4.5 / 0.50 | 51.4 / 50.7 / 3.1 / 0.59 | 52.1 / 47.5 / 3.9 / 0.56 | 47.6 / 40.7 / 4.5 / 0.60 | 42.5 / 34.7 / 8.3 / 0.69 |
 
 d3-mini, at under half of d3-flash's size, is level with it: ahead on
 answer type, offensive language and sentiment, behind on entailment (5
 points) and science questions. Below it, entailment and science questions
-fall away first; offensive language holds up down to d3-lite.
+fall away first; offensive language holds up down to d3-lite. d3.1-nano,
+d3-nano's successor with the same shape, is ahead of every d3 size on
+answer type (89.0) and within a point of d3-mini on entailment (58.5
+against 59.2, where d3-nano is 11 points behind), and stays at
+d3-nano's level on science questions and sentiment.
 
 The three large models are level with Jev or ahead of it on four of the
 five benchmarks; on entailment pplx comes close to Jev, Clef does not.
@@ -938,9 +1048,10 @@ d3-flash, at 9B, is close behind pplx on entailment and science
 questions and level on sentiment, but trails the Clef models and pplx on
 answer type. GLiDE-9B, on d3-flash's backbone, is ahead of it on all
 five and close behind elephant-1 on entailment.
-H2O-Lightning, at 4B about a seventh of the size of the 27B models, trails
-them on answer type and science questions, is ahead of clef-flash on
-entailment and the best of all on sentiment. elephant-1, at 9B, is ahead
+H2O-Lightning, at 4B about a seventh of the size of the 27B models, is
+close to them on answer type and science questions and ahead of the
+Clef models on entailment; pplx-decider-flash-v1.3, also 4B, is the
+best of all on sentiment. elephant-1, at 9B, is ahead
 of every local model on entailment and level with the best on science
 questions; joey-1, its 2B sibling, leads on offensive language. d1-3B,
 smaller than H2O-Lightning, trails it on every benchmark. d1-2B, under
@@ -952,12 +1063,13 @@ routing, answers TREC almost only with its first two options and calls
 most tweets offensive. Each model matches its own
 reference code token for token on a fixed test set, with probabilities
 within 0.035 (clef-flash), 0.031 (clef), 0.038 (d3-flash), 0.018
-(GLiDE-9B), 0.039 (GLiDE-2B), 0.039 (elephant-1), 0.010 (joey-1), 0.031 (H2O-Lightning), 0.035 (d1-2B), 0.030
-(d1-3B), 0.004 (Laya), 0.018 (Julia) and 0.058
-(pplx-decider-flash-v1.2, on requests up to 4,096 tokens); pplx v1.1 and
-the v1.2 27B were compared on small random models in their layouts
-(within 0.00001), not on the full weights. pplx v1.2 27B is not in the
-table yet.
+(d3.1-nano), 0.018 (GLiDE-9B), 0.039 (GLiDE-2B), 0.039 (elephant-1),
+0.010 (joey-1), 0.031 (H2O-Lightning v1.4.2), 0.035 (d1-2B), 0.030
+(d1-3B), 0.004 (Laya), 0.018 (Julia) and 0.082
+(pplx-decider-flash-v1.3, on requests up to 4,096 tokens); pplx v1.1,
+the 27B v1.2 and v1.3 and H2O-Lightning v2.0 were compared on small
+random models in their layouts (within 0.00001), not on the full
+weights. The pplx 27B v1.2 and v1.3 are not in the table yet.
 
 ### typed-decisions
 
@@ -1025,6 +1137,8 @@ Notes:
   Brier score equal to the third decimal.
 - Run times for the whole suite: from 7 s (Julia-1) to 8 minutes
   (d3-flash); clef-flash 4.1 minutes, elephant-1 4.3, H2O-Lightning 4.2.
+- pplx-decider-flash-v1.3, d3.1-nano and H2O-Lightning v2.0 have not
+  been run on this benchmark.
 
 ```bash
 python scripts/accuracy_benchmark.py local --datasets DIR --model MODEL --out results.json

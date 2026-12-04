@@ -129,6 +129,16 @@
     "required": false,
     "type": "str"
    },
+   "--idk-below": {
+    "default": null,
+    "kind": "option",
+    "multiple": false,
+    "names": {
+     "--idk-below": true
+    },
+    "required": false,
+    "type": "float range"
+   },
    "--image": {
     "default": null,
     "kind": "option",
@@ -432,6 +442,16 @@
     "required": false,
     "type": "boolean"
    },
+   "--idk-below": {
+    "default": null,
+    "kind": "option",
+    "multiple": false,
+    "names": {
+     "--idk-below": true
+    },
+    "required": false,
+    "type": "float range"
+   },
    "--max-image-mp": {
     "default": null,
     "kind": "option",
@@ -524,6 +544,16 @@
     },
     "required": false,
     "type": "str"
+   },
+   "--idk-below": {
+    "default": null,
+    "kind": "option",
+    "multiple": false,
+    "names": {
+     "--idk-below": true
+    },
+    "required": false,
+    "type": "float range"
    },
    "--image": {
     "default": null,
@@ -721,6 +751,16 @@
     "required": false,
     "type": "str"
    },
+   "--idk-below": {
+    "default": null,
+    "kind": "option",
+    "multiple": false,
+    "names": {
+     "--idk-below": true
+    },
+    "required": false,
+    "type": "float range"
+   },
    "--max-image-mp": {
     "default": null,
     "kind": "option",
@@ -844,6 +884,16 @@
     },
     "required": false,
     "type": "str"
+   },
+   "--idk-below": {
+    "default": null,
+    "kind": "option",
+    "multiple": false,
+    "names": {
+     "--idk-below": true
+    },
+    "required": false,
+    "type": "float range"
    },
    "--max-image-mp": {
     "default": null,
@@ -1236,6 +1286,11 @@
    }
   },
   "h2o": {
+   "idk_below": {
+    "default": null,
+    "kind": "positional_or_keyword",
+    "position": 7
+   },
    "max_input_tokens": {
     "default": null,
     "kind": "positional_or_keyword",

@@ -53,7 +53,7 @@ choice and a score, on a model from Hugging Face (downloaded on first
 use, 9 GB):
 
 ```bash
-mlx-decision run -m perplexity-ai/pplx-decider-flash-v1.2 \
+mlx-decision run -m perplexity-ai/pplx-decider-flash-v1.3 \
   -s "My card was charged twice this month." \
   --noul "refund=The customer wants money back" \
   --choice "team=billing,technical,sales" \
@@ -61,20 +61,20 @@ mlx-decision run -m perplexity-ai/pplx-decider-flash-v1.2 \
 ```
 
 ```
-refund (noul): yes, p(yes) 0.865
-  █████████████████████
+refund (noul): yes, p(yes) 0.696
+  █████████████████
 
-team (choice): billing, confidence 0.91
-  billing    0.941  ███████████████████████
-  technical  0.052  █
-  sales      0.008
+team (choice): billing, confidence 0.84
+  billing    0.894  █████████████████████
+  technical  0.066  ██
+  sales      0.040  █
 
-anger (score): 2.31 on 1-3, confidence 0.23
-   1  0.101  ██                        calm
-   2  0.489  ████████████              annoyed
-   3  0.410  ██████████                angry
+anger (score): 1.98 on 1-3, confidence 0.28
+   1  0.251  ██████                    calm
+   2  0.518  ████████████              annoyed
+   3  0.232  ██████                    angry
 
-pplx-decider-flash-v1.2 · 147 input tokens
+pplx-decider-flash-v1.3 · 230 input tokens
 ```
 
 And from Python:
@@ -83,7 +83,7 @@ And from Python:
 import mlx_decision
 from mlx_decision import Choice, Noul
 
-model = mlx_decision.load("perplexity-ai/pplx-decider-flash-v1.2")
+model = mlx_decision.load("perplexity-ai/pplx-decider-flash-v1.3")
 result = model.decide("My card was charged twice this month.", {
     "team": Choice(criteria={
         "billing": "Payments and refunds",
@@ -92,7 +92,7 @@ result = model.decide("My card was charged twice this month.", {
     }),
     "refund": Noul(instructions="The customer wants money back"),
 })
-print(result.answers["team"].choice, round(result.answers["refund"].noul, 2))  # billing 0.89
+print(result.answers["team"].choice, round(result.answers["refund"].noul, 2))  # billing 0.7
 ```
 
 ## Interfaces
@@ -166,15 +166,16 @@ suggests one by your Mac's memory.
 |---|---|---|---|---|
 | Cloudflare's [clef-flash](https://huggingface.co/Cloudflare/clef-flash) | 9B | text, images | 19 GB (8-bit: 11 GB) | knowledge, classification, many options, images |
 | Cloudflare's [clef](https://huggingface.co/Cloudflare/clef) | 27B | text, images | 54 GB (8-bit: 32 GB, 4-bit: 19 GB) | as clef-flash, a little better on entailment |
-| Perplexity's [pplx-decider-flash-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.2) | 4B | text, images | 9.1 GB (8-bit: 5.1 GB, 4-bit: 3.0 GB) | all questions of a request in one pass; distilled from the 27B |
-| Perplexity's [pplx-decider-v1.2](https://huggingface.co/perplexity-ai/pplx-decider-v1.2) | 27B | text, images | 52 GB (8-bit: 29 GB, 4-bit: 17 GB) | as flash, and more accurate |
+| Perplexity's [pplx-decider-flash-v1.3](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3) | 4B | text, images | 11 GB (8-bit: 7.5 GB) | sentiment, answer type, images; each question read on its own; distilled from the 27B |
+| Perplexity's [pplx-decider-v1.3](https://huggingface.co/perplexity-ai/pplx-decider-v1.3) | 27B | text, images | 52 GB (8-bit: 29 GB, 4-bit: 17 GB) | as flash, and more accurate; not measured here |
 | vLLM Semantic Router's [d3-flash](https://huggingface.co/vllm-sr/d3-flash) | 9B | text, images | 19 GB (8-bit: 12 GB) | entailment, knowledge, calibrated scores; five more sizes from 0.6B to 27B |
+| vLLM Semantic Router's [d3.1-nano](https://huggingface.co/vllm-sr/d3.1-nano) | 2B | text, images | 6.3 GB | small and fast, the best 2B on answer type and entailment; reads the state once, so many questions cost little |
 | Fastino's [GLiDE-9B](https://huggingface.co/fastino/GLiDE-9B) | 9B | text | 21 GB (8-bit: 12 GB) | entailment and science questions, calibrated; commercial use limited by its licence |
 | Fastino's [GLiDE-2B](https://huggingface.co/fastino/GLiDE-2B) | 2B | text | 6.3 GB | small and fast, level with the 9B on answer type and offensive tweets; a 0.8B too (3.7 GB); commercial use limited by its licence |
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 18 GB (8-bit: 11 GB) | entailment and knowledge, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 8-bit: 33 GB | as elephant-1; not measured here beyond a check of its 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 5.0 GB (8-bit: 3.4 GB) | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
-| H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 11 GB (8-bit: 9 GB) | sentiment, long states, images; each question read whole by default, or one pass over the state for many questions |
+| H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 11 GB (8-bit: 9 GB) | answer type, entailment and science questions, long states, images; calibrated, unsure answers read twice |
 | LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B) | 1.9B | text, images, many languages | 5.3 GB | small and fast, with pictures; answers depend on which questions are asked together; commercial use limited by its licence |
 | LiquidAI's [d1-3B](https://huggingface.co/LiquidAI/d1-3B) | 3B | text, many languages | 12 GB | small and fast, many questions on one state; commercial use limited by its licence |
 | [laya](https://huggingface.co/convaiinnovations/laya) | 421M | English text | 1.8 GB | topic classification of English text |
@@ -203,13 +204,14 @@ AI's hosted model, for comparison.
 | clef-flash | **96.8** | 78.1 | 50.8 | 95.4 | 57.6 |
 | clef (8-bit) | 96.4 | **81.0** | 55.2 | 95.4 | 57.6 |
 | pplx v1.1 27B (8-bit) | 94.0 | 79.6 | 66.8 | **96.8** | 58.0 |
-| pplx-decider-flash-v1.2 | 93.6 | 77.9 | 61.8 | 93.8 | 60.6 |
+| pplx-decider-flash-v1.3 | 94.6 | 77.8 | 60.6 | 94.4 | **61.7** |
 | d3-flash | 85.8 | 77.7 | 64.3 | 95.2 | 57.2 |
+| d3.1-nano | 89.0 | 78.2 | 58.5 | 89.0 | 51.4 |
 | GLiDE-9B | 87.4 | 80.9 | 74.2 | 95.6 | 60.1 |
 | GLiDE-2B | 87.8 | 79.4 | 56.2 | 85.8 | 54.5 |
 | elephant-1 | 89.6 | 75.9 | **74.5** | **96.8** | 53.9 |
 | joey-1 | 80.0 | 80.5 | 56.5 | 83.0 | 43.7 |
-| H2O-Lightning-4B | 89.0 | 80.0 | 60.4 | 93.0 | **61.4** |
+| H2O-Lightning-4B | 93.6 | 79.0 | 62.3 | 95.6 | 59.1 |
 | d1-2B | 88.2 | 80.7 | 52.2 | 86.2 | 56.3 |
 | d1-3B | 86.6 | 78.7 | 55.7 | 86.2 | 56.8 |
 | laya | 79.0 | 61.9 | 39.5 | 39.2 | 35.1 |
@@ -229,13 +231,15 @@ datasets). joey-1, its 2B sibling, is close to the best on offensive
 tweets and weaker on answer type and sentiment. GLiDE-9B, on d3-flash's
 backbone, is ahead of it on all five and level with elephant-1 on
 entailment (its model card does not name its training data). d1-2B, at
-1.9B, is level with d1-3B. The
+1.9B, is level with d1-3B; d3.1-nano, also 2B, is the best of the 2B
+models on answer type, entailment and science questions. The
 small models are near chance on entailment and science questions, as
-their model cards lead one to expect. pplx-decider-flash-v1.2, at 4B,
-is close to the 27B on answer type; H2O-Lightning-4B, also 4B, is the
-best of all on sentiment (SST-5), read as its release reads by default
-(each question's prompt whole). pplx v1.1 is the earlier release of the 27B; v1.2 27B, the
-release in the model table, is not measured yet. Every cell's macro-F1 and calibration error, the other
+their model cards lead one to expect. pplx-decider-flash-v1.3, at 4B,
+is the best of all on sentiment (SST-5) and ahead of the 27B on answer
+type; H2O-Lightning-4B, also 4B, is ahead of both Clef models on
+entailment, run as its release v2.0 runs by default (unsure answers
+read twice, a calibration head). pplx v1.1 is an earlier release of the
+27B; v1.3 27B, the release in the model table, is not measured yet. Every cell's macro-F1 and calibration error, the other
 Laya models and how each model matches its own reference code are in
 [docs/BENCHMARKS.md](https://github.com/armbues/mlx-decision/blob/main/docs/BENCHMARKS.md#accuracy).
 
@@ -307,7 +311,7 @@ Questions and bug reports go to the
 
 mlx-decision is an independent open-source project, not affiliated with or
 endorsed by Cloudflare, Perplexity, the vLLM Semantic Router project,
-Fastino, Baseten (Base Labs), the OneJev project, H2O.ai, LiquidAI, TypeSafe AI, Convai Innovations or Supersonic Labs. Its server speaks a request and response format
+Fastino, Baseten (Base Labs), the OneJev project, H2O.ai, Nood Co, LiquidAI, TypeSafe AI, Convai Innovations or Supersonic Labs. Its server speaks a request and response format
 compatible with TypeSafe AI's public Jev API. Clef and clef-flash
 (Cloudflare), pplx-decider (Perplexity), the d3 models (vLLM Semantic
 Router), H2O-Lightning (H2O.ai), Laya
@@ -332,12 +336,14 @@ transformers); the Clef
 input encoding and head are ported from Cloudflare's release; the image
 preprocessing, vision tower, image positions and the ModernBERT encoder
 are ported from [transformers](https://github.com/huggingface/transformers);
-the pplx prompts are ported from pplx-decider's releases (v1.1, and v1.2's
-joint request format), the d3 prompt from
-d3-flash's, the Base Labs prompt from [OneJev](https://github.com/OmniJev/OneJev),
+the pplx prompts are ported from pplx-decider's releases (v1.1, v1.2's
+joint request format and v1.3's), the d3 prompt from
+d3-flash's and d3.1-nano's reading of the state once from its release, the Base Labs prompt from [OneJev](https://github.com/OmniJev/OneJev),
 which serves Base Labs' models; the H2O-Lightning
 prompt, its selection of a long state's parts and the lifting of images
-out of the state from H2O-Lightning's release; the GLiDE, d1 LFM3 and d1
+out of the state from H2O-Lightning's release, and v2.0's prompt,
+re-reads and calibration head from its v2.0 release (its prompt contract
+and readout under the MIT licence of Nood Co's Cygnet); the GLiDE, d1 LFM3 and d1
 prompts and answer reading were written from the GLiDE models', d1-2B's
 and d1-3B's documented and observed behaviour, without their releases'
 code; the Laya and Julia

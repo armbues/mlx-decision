@@ -224,11 +224,12 @@ def test_the_menu_lists_known_models_and_other():
     assert [m.repo_id for m in known_models()] == [
         "Cloudflare/clef-flash",
         "Cloudflare/clef",
-        "perplexity-ai/pplx-decider-flash-v1.2",
-        "perplexity-ai/pplx-decider-v1.2",
+        "perplexity-ai/pplx-decider-flash-v1.3",
+        "perplexity-ai/pplx-decider-v1.3",
         "vllm-sr/d3-flash",
         "vllm-sr/d3",
         "vllm-sr/d3-mini",
+        "vllm-sr/d3.1-nano",
         "vllm-sr/d3-nano",
         "vllm-sr/d3-lite",
         "vllm-sr/d3-edge",
@@ -251,8 +252,8 @@ def test_the_menu_lists_known_models_and_other():
     # then "Other...".
     for typed, expected in [
         ("\r\r", "Cloudflare/clef-flash"),  # Clef, its first model
-        (down + "\r\r", "perplexity-ai/pplx-decider-flash-v1.2"),
-        (down + "\r" + down + "\r", "perplexity-ai/pplx-decider-v1.2"),
+        (down + "\r\r", "perplexity-ai/pplx-decider-flash-v1.3"),
+        (down + "\r" + down + "\r", "perplexity-ai/pplx-decider-v1.3"),
         (down * 3 + "\r\r", "fastino/GLiDE-9B"),
         (down * 3 + "\r" + down * 2 + "\r", "fastino/GLiDE-0.8B"),
         (down * 4 + "\r\r", "baselabs/elephant-1"),
@@ -261,9 +262,10 @@ def test_the_menu_lists_known_models_and_other():
         (down * 5 + "\r", "h2oai/h2o-lightning-4b"),  # one model: no second menu
         (down * 6 + "\r", "LiquidAI/d1-2B"),
         (down * 7 + "\r", "LiquidAI/d1-3B"),
-        (down * 2 + "\r" + down * 5 + "\r", "vllm-sr/d3-edge"),
-        # d3, "Back" (its seventh entry), d3 again (still selected), its second model.
-        (down * 2 + "\r" + down * 6 + "\r" + "\r" + down + "\r", "vllm-sr/d3"),
+        (down * 2 + "\r" + down * 6 + "\r", "vllm-sr/d3-edge"),
+        # d3, "Back" (its eighth entry), d3 again (still selected), its second model.
+        (down * 2 + "\r" + down * 7 + "\r" + "\r" + down + "\r", "vllm-sr/d3"),
+        (down * 2 + "\r" + down * 3 + "\r", "vllm-sr/d3.1-nano"),
         (down * 10 + "\rorg/model\r", "org/model"),
     ]:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
@@ -279,7 +281,7 @@ def test_family_lines():
     from mlx_decision.cli import family_line, size_range
     from mlx_decision.registry import get_family
 
-    assert family_line(get_family("d3")) == "6 models, 1.2-52.2 GB"
+    assert family_line(get_family("d3")) == "7 models, 1.2-52.2 GB"
     assert family_line(get_family("h2o")) == "h2oai/h2o-lightning-4b, 9.3 GB"
     assert family_line(get_family("laya")) == "3 models, 678-846 MB"
     assert size_range(["843 MB", "1.2 GB"]) == "843 MB-1.2 GB"

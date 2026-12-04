@@ -53,8 +53,10 @@ response body. `--image FILE` (repeatable) sends images along with the
 state (Clef, pplx, d3, Base Labs, H2O-Lightning, d1 LFM3). `--max-input-tokens N`
 (also on `chat`, `server` and `mcp`) changes the model's input limit,
 e.g. to give Laya up to 8,192 tokens, d1-2B up to 128,000 per set of
-questions, or pplx v1.2, d3, GLiDE and Base Labs up to 262,144; `--noul-floor`
-changes H2O-Lightning's [yes/no floor](MODELS.md#h2o-lightning).
+questions, or pplx v1.2 and v1.3, d3, GLiDE and Base Labs up to 262,144;
+`--noul-floor` changes H2O-Lightning's [yes/no floor](MODELS.md#h2o-lightning),
+and `--idk-below 0.8` turns on H2O-Lightning v2.0's
+["I don't know" rule](MODELS.md#h2o-lightning), off by default.
 `--reading two-way` or `--reading one-way` (also on `chat`, `server`,
 `web`, `mcp` and `benchmark`) picks how H2O-Lightning from v1.4 reads a
 prompt: two-way, the release's default, or one-way, faster for many
@@ -209,7 +211,8 @@ progress as JSON lines for other programs, as [`training fit`](TRAINING.md#progr
 does, and asks nothing.
 
 Some releases are pinned to the commit mlx-decision was checked against
-(H2O-Lightning-4B at v1.4.2, pplx-decider v1.1 27B, the GLiDE models):
+(H2O-Lightning-4B at v2.0.2, pplx-decider v1.3 and its flash, d3.1-nano,
+the earlier pplx releases v1.1 and v1.2, the GLiDE models):
 `download` and
 loading by repo id take that commit, not the repository's latest, so a
 later release does not reach you before it is checked. A local folder
@@ -277,9 +280,10 @@ Use the released model if it fits ([which copy fits](MODELS.md#which-copy-fits))
 otherwise 8-bit, then a 4-bit copy. Quantization saves memory, not time:
 quantized copies are 10-20% slower.
 
-pplx takes `-q` (8-bit) and `-q --bits 4`, v1.2 and flash also mixed
-precision (flash: the full-size model, 9.1 GB, is loaded to measure it;
-the 27B needs a 96 GB Mac for it, and v1.1 is not offered it).
+pplx takes `-q` (8-bit) and `-q --bits 4`, v1.2 and v1.3 and their
+flash models also mixed precision (flash: the full-size model, 9.1 GB,
+is loaded to measure it; the 27B needs a 96 GB Mac for it, and v1.1 is
+not offered it).
 
 d3 takes all of these, mixed precision included (d3-lite: about a
 minute to measure; d3 27B, like Clef 27B, needs a 96 GB Mac for it).
