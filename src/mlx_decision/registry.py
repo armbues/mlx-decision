@@ -662,7 +662,7 @@ register_family(
             "h2oai/h2o-lightning-4b",
             "H2O-Lightning: H2O.ai's 4B decision model (Qwen3.5), text and images",
             "9.3 GB",
-            revision="d0e7a040f490c2f3596a6b3a989782f65e852ccc",  # the commit of tag v2.0.2
+            revision="0035e3cf8c9945d227c49a55e5eef725090cd0e5",  # the commit of tag v2.0.6
         ),
     ),
     # Not the serving shim, its tests and tools, the adapter or the chart

@@ -117,7 +117,7 @@ def test_image_limits(models):
     assert limits("clef-vision", max_image_pixels=2048) == (2048, None)
     assert limits("clef-vision", max_image_pixels=None) == (4096, None)
     assert limits("clef") == (None, None)
-    assert limits("pplx") == (262144, None)
+    assert limits("pplx") == (4194304, None)  # v1.1's configurable cap, 2048 x 2048 by default
     assert limits("d3") == (1638400, None)
     assert limits("d3", max_image_pixels=70000) == (70000, None)
     # H2O: the serve config's image block.

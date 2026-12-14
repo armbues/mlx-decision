@@ -530,7 +530,7 @@ top answers; it is not on the benchmarks.
 
 H2O.ai's H2O-Lightning-4B, built on Qwen3.5-4B, takes text and images and
 answers 1 to 255 options. `download` and loading by repo id take its
-release v2.0.2, the one mlx-decision was checked against, so a later
+release v2.0.6, the one mlx-decision was checked against, so a later
 release reaches you only with an mlx-decision that has checked it.
 Folders of the earlier v1.4.2 and v1.2.3 still load and answer with
 their releases' settings ([below](#h2o-lightning-v142-and-v123)). Text
@@ -539,7 +539,11 @@ is tokenized as H2O.ai trained the model, for every release.
 v2.0 asks each question in its own sequence, read two-way (as v1.4.2's
 default, below): the system prompt, the images, the state, then the
 question with its options under letters, and the answer is read at the
-letter. Then, as in the release:
+letter. Tokens with a role in the prompt (`<|im_end|>`, `<|im_start|>`,
+`<|vision_start|>` and the other 30 the release lists) are written
+quoted (`\u003c|im_end|\u003e`) where they appear in the state, the
+instructions or the options, so a state cannot end the user's turn or
+add an image, as in the release since v2.0.3. Then, as in the release:
 
 - Each answer is scaled by a temperature for its type (choices by their
   number of options, yes/no, scores, image questions by their number of
@@ -575,8 +579,10 @@ you like. Other models refuse the option.
 The input limit is 131,072 tokens per question. A state over 126,976
 tokens keeps its start and end, as in the release; a question still
 over the limit is refused. `--max-input-tokens` lowers the limit. Up to
-4 images per request, each scaled to at most 1,638,400 pixels; videos
-are refused. `--reading one-way` works as for v1.4.2, with the type
+8 images per request (4 in a folder of v2.0.2 or earlier), each scaled
+to at most 1,638,400 pixels; videos are refused. Each image keeps 3,202
+tokens free of the state, so with images a long state is cut shorter,
+and under a lowered limit a request can be refused for its images. `--reading one-way` works as for v1.4.2, with the type
 temperatures and without the head, as the release answers from a
 one-way read. `training fit` refuses v2.0: its calibration head was
 fitted on the released model and would not match a fitted one. Its

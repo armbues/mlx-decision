@@ -1,7 +1,7 @@
 # Copyright 2026 H2O.ai, Inc. (the H2O-Lightning authors).
 #
 # Ported from H2O-Lightning-4B (https://huggingface.co/h2oai/h2o-lightning-4b,
-# revision d0e7a040f490c2f3596a6b3a989782f65e852ccc, tag v2.0.2), file
+# revision 0035e3cf8c9945d227c49a55e5eef725090cd0e5, tag v2.0.6), file
 # calhead_head.py (to_t1, pair_feats, answer_probs, features, the Y_FR head's
 # loading and its forward), under the Apache License 2.0. See
 # LICENSES/h2o-lightning-Apache-2.0.txt.

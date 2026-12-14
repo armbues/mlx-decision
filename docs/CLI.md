@@ -211,7 +211,7 @@ progress as JSON lines for other programs, as [`training fit`](TRAINING.md#progr
 does, and asks nothing.
 
 Some releases are pinned to the commit mlx-decision was checked against
-(H2O-Lightning-4B at v2.0.2, pplx-decider v1.3 and its flash, d3.1-nano,
+(H2O-Lightning-4B at v2.0.6, pplx-decider v1.3 and its flash, d3.1-nano,
 the earlier pplx releases v1.1 and v1.2, the GLiDE models):
 `download` and
 loading by repo id take that commit, not the repository's latest, so a

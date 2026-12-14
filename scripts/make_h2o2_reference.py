@@ -27,7 +27,11 @@ applied last, as the shim's HTTP handler does. The release's default mode
 (`aa`) adds the "I don't know" rule; it is run too for requests with an
 "I don't know" option, and the default path without the rule is the
 `decision_index` mode (the same settings without it; no router head ships,
-so `aa` reasons no further). `SHIM_CALHEAD_TRACE=1` keeps the head's inputs.
+so `aa` reasons no further). From v2.0.6 `decision_index` turns the yes/no
+floor off; the shipped floor is set explicitly, which the shim lets win, so
+it stays `aa` without the rule. The shim quotes the control spellings in
+the user turn (v2.0.3) and counts a request's images against the state's
+budget (v2.0.4). `SHIM_CALHEAD_TRACE=1` keeps the head's inputs.
 
 vLLM's part is a stand-in engine with transformers, as the release's engine
 computes it:
@@ -88,14 +92,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PARITY = ROOT / "tests" / "parity"
 REPO_ID = "h2oai/h2o-lightning-4b"
-TAG = "v2.0.2"
-REVISION = "d0e7a040f490c2f3596a6b3a989782f65e852ccc"
+TAG = "v2.0.6"
+REVISION = "0035e3cf8c9945d227c49a55e5eef725090cd0e5"
 MAX_MODEL_LEN = 131072  # MAX_LEN in the release's serve.sh
 LIMITS = (8192, 32768)  # lowered contexts (text, token ids only)
 TINY_TOKENS = 4096
 SEED = 0
 MEMORY_FRACTION = 0.7  # of the GPU's working set, on MPS
-DEFAULT_MODE = "decision_index"  # the release's default (aa) without the "I don't know" rule
+# With the shipped floor: the release's default (aa) without the "I don't know" rule.
+DEFAULT_MODE = "decision_index"
 IDK_MODE = "aa"
 
 
@@ -395,7 +400,10 @@ class Reference:
             calhead_head.RES_DIM = manifest["residual"]["dim"]
         self.shim, self.real = shim, real
         config = json.loads((code / "serve_config.json").read_text())
-        env = {"SHIM_CALHEAD_TRACE": "1"}
+        # From v2.0.6 the decision_index mode serves without the yes/no floor
+        # (aa and jevbench keep it); an explicit setting wins in every mode, so
+        # the shipped floor keeps decision_index as aa without the rule.
+        env = {"SHIM_CALHEAD_TRACE": "1", "SHIM_NOUL_FLOOR": str(config["noul_floor"])}
         self.contracts = {
             mode: shim.Contract(config, shim.mode_env(mode, env, "image" in config))
             for mode in (DEFAULT_MODE, IDK_MODE)
@@ -470,9 +478,10 @@ class Reference:
         calhead = out["effort_used"]["calhead"]
         trace = calhead.pop("trace", {})
         result["calhead"] = calhead
-        # The record as the shim renders it whole; the template trims the user turn.
+        # The record as the shim renders it whole and quotes it (its control
+        # spellings); the template trims the user turn.
         state = shim.extract_images(copy.deepcopy(body))[0]
-        full = self.contracts[DEFAULT_MODE].render(state).strip()
+        full = shim.quote_untrusted(self.contracts[DEFAULT_MODE].render(state).strip())
         # Re-reads in question order: text ones (the user turn twice), then image ones.
         rereads = [r for r in later if shim.HEADER_READ_AGAIN in r["text"]]
         image_rereads = [r for r in later if r not in rereads]
@@ -571,6 +580,9 @@ def main() -> None:
     ):
         raise SystemExit(f"{args.model} is not the release at {TAG} (serve_config.json)")
     existing = json.loads(args.out.read_text()) if args.out.exists() else {}
+    if existing and existing.get("meta", {}).get("revision") != REVISION:
+        print(f"{args.out} is from another revision: written anew", flush=True)
+        existing = {}
     results = dict(existing.get("results", {}))
     limits = dict(existing.get("limits", {}))
     cases = parity_set()

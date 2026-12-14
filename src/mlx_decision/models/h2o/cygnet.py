@@ -2,11 +2,12 @@
 # Portions copyright (c) 2026 Nood Co (github.com/blockbrain-ai) and contributors.
 #
 # Ported from H2O-Lightning-4B (https://huggingface.co/h2oai/h2o-lightning-4b,
-# revision d0e7a040f490c2f3596a6b3a989782f65e852ccc, tag v2.0.2), file
-# h2o_lightning_shim.py: render_state, render_instructions, criterion_text,
+# revision 0035e3cf8c9945d227c49a55e5eef725090cd0e5, tag v2.0.6), file
+# reserved_control_escape.py: CONTROL_SPELLINGS and quote_controls; file
+# h2o_lightning_shim.py: quote_untrusted, render_state, render_instructions, criterion_text,
 # options_of, user_turn, chat_messages and chat_text; option_buckets and
 # bucket_t; letter_logprobs, wide_logprobs, probabilities, commit_noul and
-# format_answer; truncate_state; and the default path of
+# format_answer; truncate_state, image_state_tokens and state_cap; and the default path of
 # Shim.decide_questions (reread_twice in its trained layout with
 # average_reads, the image re-read with merge_reread and image_reread_pair,
 # apply_calhead, idk_option and abstain_answer, commit_floor_last,
@@ -27,7 +28,11 @@
 Each question is its own prompt: the system turn, then the user turn (the
 images, the state, the instructions and one ``A. <criterion>`` line per
 option, then ``Answer with exactly one letter:``), then the generation
-prompt with an empty thinking block. Read two-way by default (the
+prompt with an empty thinking block. The user turn's text has the
+tokenizer's control spellings (``<|im_end|>``, ``<|vision_start|>``, ...)
+quoted before it is tokenized, so a state cannot forge a turn boundary or
+an image slot; the state is cut first, to leave room for the request's
+images. Read two-way by default (the
 full-attention layers see the whole prompt both ways, as the release's vLLM
 build does), the answer is the softmax over the option letters' logits at
 the last token (over 26 options: the vocabulary's probabilities of the
@@ -106,6 +111,21 @@ CHAT = {
 }
 VISION_SLOT = "<|vision_start|><|image_pad|><|vision_end|>"
 IMAGE_MARKERS = ("<|vision_start|>", IMAGE_PAD, "<|vision_end|>")
+# Untrusted text has each of these written with "<" and ">" as the JSON
+# escapes \u003c and \u003e (the release's list, its tokenizer's spellings).
+CONTROL_SPELLINGS = (
+    "</think>", "</tool_call>", "</tool_response>", "<think>", "<tool_call>",
+    "<tool_response>", "<tts_pad>", "<tts_text_bos>", "<tts_text_bos_single>",
+    "<tts_text_eod>", "<|audio_end|>", "<|audio_pad|>", "<|audio_start|>",
+    "<|box_end|>", "<|box_start|>", "<|endoftext|>", "<|file_sep|>", "<|fim_middle|>",
+    "<|fim_pad|>", "<|fim_prefix|>", "<|fim_suffix|>", "<|im_end|>", "<|im_start|>",
+    "<|image_pad|>", "<|object_ref_end|>", "<|object_ref_start|>", "<|quad_end|>",
+    "<|quad_start|>", "<|repo_name|>", "<|video_pad|>", "<|vision_end|>",
+    "<|vision_pad|>", "<|vision_start|>",
+)  # fmt: skip
+CONTROL_PATTERN = re.compile(
+    "|".join(re.escape(x) for x in sorted(CONTROL_SPELLINGS, key=len, reverse=True))
+)
 # The text re-read: the user turn written twice, this line between the copies.
 READ_AGAIN = "\n\nRead the same input again before answering:\n"
 IDK_LABELS = (
@@ -133,6 +153,12 @@ REREAD_MAX_TOKENS = 2000
 REREAD_TYPES = ("choice", "noul")
 IMAGE_REREAD_BELOW = 0.8
 IMAGE_REREAD_PIXELS = 3276800
+# The most tokens one image takes in a read: one per 32 x 32 pixels at the
+# larger of the image budget (the vision tower's own limit when it has none)
+# and the image re-read's, plus <|vision_start|> and <|vision_end|>.
+IMAGE_TOKEN_PIXELS = 32 * 32
+IMAGE_MARKER_TOKENS = 2
+IMAGE_SERVER_MAX_PIXELS = 16777216
 VOCAB_CHUNK = 32768  # rows of the output embeddings per step of a wide read
 
 
@@ -397,6 +423,13 @@ def options_of(question, max_options: int, noul_fallback: bool, own_texts: bool,
         )
     names = [str(k) for k, _ in items]
     return names, [str(k) if v is None or v == "" else criterion_text(v) for k, v in items]
+
+
+def quote_controls(text: str) -> str:
+    """The text with every control spelling's "<" and ">" as \\u003c and \\u003e."""
+    return CONTROL_PATTERN.sub(
+        lambda m: m.group(0).replace("<", r"\u003c").replace(">", r"\u003e"), text
+    )
 
 
 def user_turn(state_text: str, instructions: str, descs, trim: bool, ask, labels) -> str:
@@ -730,15 +763,32 @@ class CygnetBackend:
     def decode(self, ids: list[int]) -> str:
         return self.tokenizer.decode(ids, skip_special_tokens=False)
 
-    def state_cap(self) -> int:
-        """The most state tokens a prompt shows: the release's cap, kept under the context."""
-        return min(MAX_STATE_TOKENS, self.capabilities.max_input_tokens - STATE_HEADROOM)
+    def image_state_tokens(self) -> int:
+        """The most prompt tokens one image takes in any read of this model."""
+        budget = self.config.image.max_pixels if self.config.image else 0
+        pixels = max(budget or IMAGE_SERVER_MAX_PIXELS, IMAGE_REREAD_PIXELS)
+        return -(-pixels // IMAGE_TOKEN_PIXELS) + IMAGE_MARKER_TOKENS
+
+    def state_cap(self, images: int = 0) -> int:
+        """The most state tokens a prompt shows: the release's cap, kept under
+        the context with room for the request's images."""
+        room = self.capabilities.max_input_tokens - STATE_HEADROOM
+        if images:
+            need = images * self.image_state_tokens()
+            room -= need
+            if room < 1:
+                raise DecisionError(
+                    f"{images} images take up to {need} tokens: no room is left for the "
+                    f"state in the {self.capabilities.max_input_tokens}-token context",
+                    param="images",
+                )
+        return min(MAX_STATE_TOKENS, room)
 
     def items(self, request: Request, image_tokens: list[int]) -> tuple[list[Item], bool]:
         """Every question's prompt, and whether the state was cut."""
         config = self.config
         text = render_state(request.state, config.trim)
-        state, cut = cut_state(text, self.state_cap(), self.encode, self.decode)
+        state, cut = cut_state(text, self.state_cap(len(image_tokens)), self.encode, self.decode)
         items = []
         for question_id, question in request.questions.items():
             where = f"questions.{question_id}"
@@ -746,9 +796,8 @@ class CygnetBackend:
                 question, len(config.labels), config.noul_fallback, config.own_texts, where
             )
             instructions = render_instructions(question.instructions)
-            user = user_turn(
-                state, instructions, descs, config.trim, config.ask, config.labels
-            ).strip()
+            user = user_turn(state, instructions, descs, config.trim, config.ask, config.labels)
+            user = quote_controls(user.strip())
             text_ids = self.encode(chat_text(config.system, user, len(image_tokens)))
             ids = self.expand(text_ids, image_tokens, request, where)
             items.append(Item(question_id, question.type, names, descs, user, text_ids, ids))

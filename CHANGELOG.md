@@ -42,7 +42,7 @@ All notable changes to this project are documented here. The format follows
   far ahead of d3-nano on answer type (TREC 89.0% against 80.4%) and
   entailment (ANLI round 3 58.5% against 48.1%), the best of the 2B
   models on both.
-- H2O-Lightning-4B v2.0 (`h2oai/h2o-lightning-4b` at v2.0.2): its
+- H2O-Lightning-4B v2.0 (`h2oai/h2o-lightning-4b` at v2.0.6): its
   release's whole default path. Answers are scaled by a temperature per
   question type, a choice or yes/no answer under 0.90 is read again with
   the input given twice when the whole request is at most 2,000 tokens,
@@ -51,7 +51,12 @@ All notable changes to this project are documented here. The format follows
   each choice and yes/no answer (never changing the top one), and the
   yes/no floor (0.801) comes last. So an answer can depend on the
   request's other questions, as in the release. Up to 131,072 tokens per
-  question; a longer state keeps its start and end. `--idk-below 0.8` on
+  question; a longer state keeps its start and end, shorter with images
+  (each keeps 3,202 tokens free); up to 8 images. Tokens with a role in
+  the prompt (`<|im_end|>`, `<|vision_start|>` and the like) are quoted
+  where the state, instructions or options contain them, so a state
+  cannot end the user's turn, as the release does since v2.0.3.
+  `--idk-below 0.8` on
   `run`, `chat`, `server`, `web` and `mcp` (Python: `idk_below`) turns on
   the release's "I don't know" rule, off by default. `training fit`
   refuses v2.0 (its head was fitted on the released model); `convert`
@@ -64,7 +69,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.2
+- `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.6
   (before: v1.4.2). Folders holding v1.4.2 or v1.2.3 load and answer as
   before.
 - pplx-decider-flash-v1.2 and pplx-decider-v1.2 leave the `download`

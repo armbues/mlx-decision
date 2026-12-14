@@ -184,7 +184,7 @@ def pinned(monkeypatch, tmp_path):
 def test_h2o_lightning_is_pinned_to_the_checked_release():
     from mlx_decision.registry import pinned_revision
 
-    checked = "d0e7a040f490c2f3596a6b3a989782f65e852ccc"  # tag v2.0.2
+    checked = "0035e3cf8c9945d227c49a55e5eef725090cd0e5"  # tag v2.0.6
     assert pinned_revision("h2oai/h2o-lightning-4b") == checked
     assert pinned_revision("H2OAI/h2o-lightning-4b") == checked
     assert pinned_revision("Cloudflare/clef-flash") is None
