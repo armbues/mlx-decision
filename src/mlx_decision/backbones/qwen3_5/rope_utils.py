@@ -3,6 +3,9 @@
 # Copied from mlx-lm (https://github.com/ml-explore/mlx-lm), file
 # mlx_lm/models/rope_utils.py at commit 5cfec4cb39deba54210b3ff4d86f2337c7bc10b5,
 # under the MIT License. See LICENSES/mlx-lm-MIT.txt.
+#
+# Modified for mlx-decision: ``YarnRoPE`` computes its frequencies in double
+# precision.
 
 import math
 from typing import List, Optional, Union
@@ -165,20 +168,25 @@ class YarnRoPE(nn.Module):
             if min_val == max_val:
                 max_val += 0.001  # Prevent singularity
 
-            linear_func = (mx.arange(dim, dtype=mx.float32) - min_val) / (
-                max_val - min_val
-            )
-            return mx.clip(linear_func, 0, 1)
+            return [
+                min(max((i - min_val) / (max_val - min_val), 0.0), 1.0)
+                for i in range(dim)
+            ]
 
         self.mscale = yarn_get_mscale(scaling_factor, mscale) / yarn_get_mscale(
             scaling_factor, mscale_all_dim
         )
-        freq_extra = base ** (mx.arange(0, dims, 2, dtype=mx.float32) / dims)
-        freq_inter = scaling_factor * freq_extra
+        # In double precision, rounded once: the rounding errors of these steps
+        # in float32 are multiplied by the position (1e-3 rad at 16k tokens).
         low, high = yarn_find_correction_range()
-        freq_mask = 1.0 - yarn_linear_ramp_mask(low, high, dims // 2)
-        self._freqs = (freq_inter * freq_extra) / (
-            freq_inter * freq_mask + freq_extra * (1 - freq_mask)
+        ramp = yarn_linear_ramp_mask(low, high, dims // 2)
+        freq_extra = [base ** (i / dims) for i in range(0, dims, 2)]
+        self._freqs = mx.array(
+            [
+                1 / (r / (scaling_factor * extra) + (1 - r) / extra)
+                for extra, r in zip(freq_extra, ramp)
+            ],
+            dtype=mx.float32,
         )
         self.dims = dims
         self.traditional = traditional

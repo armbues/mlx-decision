@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Union
 import mlx.core as mx
 import mlx.nn as nn
 
-from .base import BaseModelArgs, create_attention_mask
+from .base import BaseModelArgs, create_attention_mask, noncausal_mask
 from .cache import ArraysCache, ConcatenateKVCache
 from .gated_delta import gated_delta_training, gated_delta_update, normalize_qk
 from .qwen3_next import Qwen3NextAttention as Attention
@@ -318,19 +318,10 @@ class Qwen3_5TextModel(nn.Module):
             if lengths is not None or first_block is not None:
                 raise ValueError("padded rows and first blocks need the non-causal mode")
             mask = create_attention_mask(hidden_states, cache[self.fa_idx])
-        elif lengths is not None or first_block is not None:
+        else:
             first = cache[self.fa_idx]
             offset = 0 if first is None else first.offset
-            keys = mx.arange(offset + hidden_states.shape[1])
-            if lengths is not None:
-                mask = (keys[None] < offset + lengths[:, None])[:, None, None, :]
-            if first_block is not None:
-                if offset:
-                    raise ValueError("a first block needs a pass without cached tokens")
-                inside = keys[None] < first_block[:, None]
-                # [B, 1, queries, keys]: a key of the first block, or a query after it.
-                seen = (inside[:, None, :] | ~inside[:, :, None])[:, None]
-                mask = seen if mask is None else seen & mask
+            mask = noncausal_mask(hidden_states.shape[1], offset, lengths, first_block)
         block_input = None
         for index, (layer, c) in enumerate(zip(self.layers, cache)):
             if capture is not None and index in capture:

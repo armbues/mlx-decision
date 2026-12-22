@@ -96,6 +96,7 @@ extend-exclude = [
     "src/mlx_decision/backbones/lfm3/lfm3_vl.py",
     "src/mlx_decision/backbones/lfm3/vision.py",
     "src/mlx_decision/backbones/lfm3/vl_config.py",
+    "src/mlx_decision/backbones/ministral3/ministral3.py",
     "src/mlx_decision/backbones/qwen3_5/activations.py",
     "src/mlx_decision/backbones/qwen3_5/base.py",
     "src/mlx_decision/backbones/qwen3_5/cache.py",

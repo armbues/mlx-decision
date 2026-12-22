@@ -961,12 +961,15 @@ def nemotron_config(shape: str = "release") -> dict:
     return {**NEMOTRON_CONFIG, "rope_parameters": rope}
 
 
-def write_nemotron(folder: Path, files_from: Path, seed: int = 0, shape: str = "release") -> Path:
+def write_nemotron(
+    folder: Path, files_from: Path | None = None, seed: int = 0, shape: str = "release"
+) -> Path:
     """A Nemotron 3.5 Decision release folder: tiny random weights, float32.
 
     Names and layouts are the release's (``model.*`` and ``lm_head.weight`` in
     shards with an index), the vocabulary its size; ``files_from`` (a release
-    folder) supplies the tokenizer, the prompt template and ``decision.json``.
+    folder) supplies the tokenizer, the prompt template and ``decision.json``;
+    without it the folder holds the backbone only (config and weights).
     """
     import shutil
 
@@ -1018,7 +1021,7 @@ def write_nemotron(folder: Path, files_from: Path, seed: int = 0, shape: str = "
     index = {"metadata": {"total_size": total}, "weight_map": dict(sorted(weight_map.items()))}
     (folder / "model.safetensors.index.json").write_text(json.dumps(index, indent=2) + "\n")
     (folder / "config.json").write_text(json.dumps(config, indent=2) + "\n")
-    for name in NEMOTRON_FILES:
+    for name in NEMOTRON_FILES if files_from is not None else ():
         shutil.copy(Path(files_from) / name, folder / name)
     return folder
 

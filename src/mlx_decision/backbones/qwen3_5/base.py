@@ -6,7 +6,8 @@
 #
 # Modified for mlx-decision: attention without a mask (a non-causal pass),
 # or with one that only hides keys (padding), runs in blocks of queries when
-# its scores would be large.
+# its scores would be large. Added: the mask of a non-causal pass over padded
+# rows or with a first block per row (``noncausal_mask``).
 
 import inspect
 from dataclasses import dataclass
@@ -61,6 +62,34 @@ def create_attention_mask(
     if return_array or (window_size and N > window_size):
         return create_causal_mask(N, window_size=window_size)
     return "causal"
+
+
+def noncausal_mask(
+    length: int,
+    offset: int = 0,
+    lengths: Optional[mx.array] = None,
+    first_block: Optional[mx.array] = None,
+) -> Optional[mx.array]:
+    """The mask of a non-causal pass over ``length`` tokens after ``offset`` cached
+    ones, True where a query sees a key; None when every token sees all.
+
+    ``lengths`` (``[B]``) holds each row's real tokens: no token sees the padding
+    after them. ``first_block`` (``[B]``, without cached tokens) makes each row two
+    blocks: its first ``first_block`` tokens see only each other, the rest sees
+    the whole row.
+    """
+    mask = None
+    keys = mx.arange(offset + length)
+    if lengths is not None:
+        mask = (keys[None] < offset + lengths[:, None])[:, None, None, :]
+    if first_block is not None:
+        if offset:
+            raise ValueError("a first block needs a pass without cached tokens")
+        inside = keys[None] < first_block[:, None]
+        # [B, 1, queries, keys]: a key of the first block, or a query after it.
+        seen = (inside[:, None, :] | ~inside[:, :, None])[:, None]
+        mask = seen if mask is None else seen & mask
+    return mask
 
 
 def create_ssm_mask(h, cache=None):
