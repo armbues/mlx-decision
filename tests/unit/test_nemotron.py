@@ -484,3 +484,83 @@ def test_the_size_of_a_copy_counts_every_matrix(folder):
         shapes = [entry["shape"] for entry in read_header(file).values()]
         matrices += sum(4 * element_count(shape) for shape in shapes if len(shape) == 2)
     assert quantizable_bytes(folder) == matrices  # float32
+
+
+@pytest.mark.parametrize("reading", ["accuracy", "throughput"])
+def test_the_release_rows_as_a_fitted_readout_answer_as_the_release(folder, reading):
+    from mlx_decision.backend import Readable
+    from mlx_decision.models.readout import Readout
+
+    backend = mlx_decision.load(folder, reading=reading).backend
+    assert isinstance(backend, Readable)
+    request = parse_request({"state": "please refund me", "questions": QUESTIONS})
+    features = backend.features(request)
+    assert features["refund"].option_ids == ["false", "true"]
+    readouts = {
+        name: Readout(f.option_ids, f.rows, mx.zeros(len(f.option_ids)))
+        for name, f in features.items()
+    }
+    with mx.stream(mx.cpu):
+        plain = backend.score(request).probabilities
+        fitted = backend.score(request, readouts=readouts).probabilities
+    for name, want in plain.items():
+        assert fitted[name] == pytest.approx(want, abs=1e-6)
+
+
+def test_the_kinds_of_fit_it_takes(folder):
+    from mlx_decision.training import plan
+
+    assert plan.resolve("nemotron", "auto") == ["readout", "calibrate"]
+    with pytest.raises(ValueError, match="they take auto, readout, calibrate"):
+        plan.resolve("nemotron", "finetune")
+
+
+def test_training_from_the_command_line_takes_the_reading(folder, tmp_path):
+    from typer.testing import CliRunner
+
+    from mlx_decision.cli import app
+    from mlx_decision.data.format import Example, write_examples
+    from tiny_models import write_marker
+
+    states = {"please refund me": "true", "it crashed": "false"}
+    question = {"refund": QUESTIONS["refund"]}
+    rows = [
+        Example(f"e{i}{n}", {"state": state, "questions": question}, {"refund": label})
+        for i in range(20)
+        for n, (state, label) in enumerate(states.items())
+    ]
+    data = tmp_path / "data.jsonl"
+    write_examples(data, rows)
+
+    def training(*arguments):
+        return CliRunner().invoke(app, ["training", *map(str, arguments)])
+
+    def fitted(base, name, *arguments):
+        out = tmp_path / name
+        result = training("fit", "-m", base, "--data", data, "-o", out, "--yes", "--method",
+                          "calibrate", *arguments)  # fmt: skip
+        assert result.exit_code == 0, result.output
+        return out, json.loads((out / "mlx_decision.json").read_text())["fit"]["reading"]
+
+    once, reading = fitted(folder, "once", "--reading", "throughput")
+    assert reading == "throughput"
+    assert fitted(folder, "default")[1] == "accuracy"
+    # Fitting a fitted model again keeps its reading, unless another is asked for.
+    assert fitted(once, "again")[1] == "throughput"
+    assert fitted(once, "other", "--reading", "accuracy")[1] == "accuracy"
+
+    def losses(*arguments):
+        result = training("eval", "-m", once, "--data", data, "--compare", folder, "--json",
+                          *arguments)  # fmt: skip
+        assert result.exit_code == 0, result.output
+        return [m["questions"]["refund"]["log_loss"] for m in json.loads(result.stdout)["models"]]
+
+    # The fit is read its own way either way; the base only when asked.
+    plain, same = losses(), losses("--reading", "throughput")
+    assert plain[0] == same[0] and plain[1] != same[1]
+    refused = training("eval", "-m", once, "--data", data, "--reading", "accuracy")
+    assert refused.exit_code == 1 and "was fitted on throughput reading" in refused.stderr
+    laya = write_marker(tmp_path / "laya", "laya")
+    refused = training("fit", "-m", laya, "--data", data, "-o", tmp_path / "x", "--yes",
+                       "--reading", "accuracy")  # fmt: skip
+    assert refused.exit_code == 1 and "laya models do not take reading" in refused.stderr

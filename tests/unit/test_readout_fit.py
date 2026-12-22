@@ -1,5 +1,5 @@
-"""The readout fit: the search on synthetic features, and pplx, d3, Base Labs, H2O and d1
-end to end on their tiny models."""
+"""The readout fit: the search on synthetic features, and every family that reads out
+end to end on its tiny model."""
 
 import json
 import threading
@@ -24,6 +24,7 @@ from tiny_models import (
     write_d3,
     write_glide,
     write_h2o,
+    write_nemotron,
     write_pplx,
 )
 
@@ -42,7 +43,11 @@ WRITERS = {
     "glide": write_glide,
     "glide-9b": lambda folder: write_glide(folder, "9b"),  # with its midloop
     "baselabs": write_baselabs,
+    "nemotron": write_nemotron,
+    "nemotron-throughput": write_nemotron,
 }
+# Load options of a base read another way than by default.
+OPTIONS = {"nemotron-throughput": {"reading": "throughput"}}
 
 
 def labelled(count: int = 120) -> list[Example]:
@@ -157,9 +162,10 @@ def test_readout_is_the_main_kind_of_the_reading_families(tmp_path):
 @pytest.mark.parametrize("family", list(WRITERS))
 def test_every_reading_family_fits_a_readout_end_to_end(tmp_path, family, short_search):
     base = WRITERS[family](tmp_path / f"tiny-{family}")
+    options = OPTIONS.get(family, {})
     data = labelled()
     events = []
-    result = fit(base, data, output=tmp_path / "fitted", on_event=events.append)
+    result = fit(base, data, output=tmp_path / "fitted", on_event=events.append, **options)
     assert result.kinds == ["readout", "calibrate"]
     stages = list(dict.fromkeys(event.stage for event in events))
     assert stages == ["check", "before", "features", "train", "calibrate", "after", "write",
@@ -182,7 +188,8 @@ def test_every_reading_family_fits_a_readout_end_to_end(tmp_path, family, short_
     # The fitted model serves what the fit scored: its answers to the holdout are
     # the features read out again with the fitted rows, then calibrated.
     model = mlx_decision.load(result.path)
-    unfitted = mlx_decision.load(base)
+    unfitted = mlx_decision.load(base, **options)
+    assert model.info()["reading"] == unfitted.info()["reading"]
     holdout = training_splits(data, seed=0).holdout
     scored = reread(score(unfitted, holdout, features=True), model.backend.readouts)
     for item in scored:

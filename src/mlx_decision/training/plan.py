@@ -33,6 +33,7 @@ MAIN_KIND = {
     "d3": "readout",
     "glide": "readout",
     "baselabs": "readout",
+    "nemotron": "readout",
     "h2o": "readout",
     "d1lfm3": "readout",
     "d1": "readout",

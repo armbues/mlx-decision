@@ -530,6 +530,18 @@ ReadingOption = Annotated[
 ]
 
 
+FitReadingOption = Annotated[
+    Reading | None,
+    typer.Option(
+        "--reading",
+        case_sensitive=False,
+        help="How the base reads a prompt while it is fitted, as for `run` (Nemotron: accuracy "
+        "or throughput; H2O-Lightning from v1.4: two-way or one-way). The fitted model "
+        "answers in that reading only. Default: the model's own default.",
+    ),
+]
+
+
 IdkBelowOption = Annotated[
     float | None,
     typer.Option(
@@ -1997,8 +2009,8 @@ def training_fit(
         typer.Option(
             "--method",
             help="auto (the family's own kind, then calibrate; the default), calibrate (every "
-            "family), head (Clef), readout (pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, "
-            "d1), finetune (Laya, Julia) or lora (Clef, pplx, d3, GLiDE, Base Labs, "
+            "family), head (Clef), readout (pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning, "
+            "d1 LFM3, d1), finetune (Laya, Julia) or lora (Clef, pplx, d3, GLiDE, Base Labs, "
             "H2O-Lightning, d1 LFM3, d1: adapts the network itself, with Clef's head; minutes "
             "on a small model and hours on a large one, where readout takes seconds).",
         ),
@@ -2068,6 +2080,7 @@ def training_fit(
         ),
     ] = "auto",
     max_input_tokens: MaxInputOption = None,
+    reading: FitReadingOption = None,
     overwrite: Annotated[
         bool, typer.Option("--overwrite", help="Replace the output folder if it exists.")
     ] = False,
@@ -2113,7 +2126,7 @@ def training_fit(
         calibration=calibration,
         learning_rate=learning_rate,
         rank=rank,
-        load_options=load_options(None, max_input_tokens),
+        load_options=load_options(None, max_input_tokens, reading=reading),
         overwrite=overwrite,
     )
     asked = plan.is_open() and not (yes or events) and terminal()
@@ -2346,6 +2359,17 @@ def training_eval(
         ),
     ] = None,
     max_input_tokens: MaxInputOption = None,
+    reading: Annotated[
+        Reading | None,
+        typer.Option(
+            "--reading",
+            case_sensitive=False,
+            help="How the models read a prompt, as for `run` (Nemotron: accuracy or "
+            "throughput; H2O-Lightning from v1.4: two-way or one-way); with --compare for "
+            "both. A fitted model takes the reading it was made in by itself, its base the "
+            "default one: pass the fit's to compare like with like.",
+        ),
+    ] = None,
     no_memory_check: NoMemoryCheckOption = False,
     as_json: Annotated[bool, typer.Option("--json", help="Print the results as JSON.")] = False,
     events: Annotated[
@@ -2392,7 +2416,7 @@ def training_eval(
                 on_event=echo_event if events else progress,
                 cancel=stop,
                 check_memory=not no_memory_check,
-                **load_options(None, max_input_tokens),
+                **load_options(None, max_input_tokens, reading=reading),
             )
         except Cancelled:
             progress.close()

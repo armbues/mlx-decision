@@ -26,6 +26,7 @@ from tiny_models import (
     write_d3,
     write_h2o,
     write_marker,
+    write_nemotron,
     write_pplx,
 )
 
@@ -276,6 +277,7 @@ WRITERS = {
     "d3-prefix-bidir": lambda folder: write_d3(folder, prefix_bidir=True),
     "d3": write_d3,
     "baselabs": write_baselabs,
+    "nemotron": write_nemotron,
     "h2o": write_h2o,
     "d1lfm3": write_d1lfm3,
     "d1": write_d1,

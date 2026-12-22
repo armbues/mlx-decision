@@ -30,6 +30,7 @@ from ..fitted import (
     Fit,
     FitQuestion,
     FittedBackend,
+    base_options,
     base_reference,
     fingerprint,
     is_embedded,
@@ -950,6 +951,9 @@ def prepare(
     held = read_data(validation, "report") if validation is not None else None
     origin = _base(base)
     check_options(origin.family, load_options)
+    if origin.fitted is not None and load_options.get("reading") is None:
+        # A fit is replaced in the reading it was made in, unless another is asked for.
+        load_options = base_options(origin.fitted, load_options)
     refuse_images(origin.path, source.examples + (held.examples if held else []), load_options)
     splits = training_splits(
         source.examples,
@@ -1086,6 +1090,7 @@ def fit(
         base, data, validation=validation, holdout=holdout, seed=seed, load_options=load_options
     )
     source, held, origin, splits = prepared.source, prepared.held, prepared.origin, prepared.splits
+    load_options = prepared.load_options
     if origin.path.resolve().is_relative_to(output.resolve()):
         # An export's weights are inside it: replacing the folder would remove them.
         raise ValueError(

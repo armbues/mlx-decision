@@ -1,4 +1,6 @@
-"""The readout fit: pplx's, d3's, GLiDE's, Base Labs', H2O's and d1's option rows on hidden states.
+"""The readout fit: a letter-readout family's option rows on hidden states.
+
+pplx, d3, GLiDE, Base Labs, Nemotron, H2O, d1 LFM3 and d1.
 
 These families read a question's answer from the hidden state at its last
 token through one row per scored token (``models/readout.py``). The fit
