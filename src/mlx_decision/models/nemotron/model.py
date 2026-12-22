@@ -27,7 +27,7 @@ from .. import letter
 from ..letter import Encoded, LetterBackend, Preset
 from ..letter_once import Split, StateOnceBackend
 from ..qwen import precision
-from ..stored_rows import HEAD, read_rows, single_token_ids, tensor_file
+from ..stored_rows import HEAD, kept_rows, read_rows, single_token_ids, tensor_file
 from .config import (
     INPUT_TOKEN_LIMIT,
     READOUT_ID,
@@ -144,6 +144,18 @@ class ThroughputBackend(StateOnceBackend, NemotronBackend):
         return self.split(request)
 
 
+def head_rows(path: Path, ids: list[int]) -> mx.array:
+    """The answer codes' LM-head rows (float32): a converted copy's, or read
+    from the release's LM head."""
+    rows = kept_rows(path, ids)
+    if rows is not None:
+        return rows
+    head = tensor_file(path, HEAD)
+    if head is None:
+        raise ValueError(f"{path}: the weights have no {HEAD}")
+    return read_rows(head, HEAD, ids)
+
+
 def capabilities(path: Path, options: dict) -> Capabilities:
     """What ``load(path, **options)`` gives the backend, from the folder's config files."""
     limit = options.get("max_input_tokens")
@@ -155,7 +167,7 @@ def capabilities(path: Path, options: dict) -> Capabilities:
 def load(
     path: Path, max_input_tokens: int | None = None, reading: str | None = None
 ) -> NemotronBackend:
-    """Load Nemotron 3.5 Decision from a release folder.
+    """Load Nemotron 3.5 Decision from a release folder or a converted copy.
 
     ``max_input_tokens`` sets the limit per question (the state and that
     question's tokens): 32,768 by default, up to 131,072; longer input is
@@ -179,10 +191,7 @@ def load(
         if tokenizer.token_to_id(token) != expected:
             raise ValueError(f"{path}: the tokenizer's {token} is not token {expected}")
     ids = single_token_ids(tokenizer, codes)
-    head = tensor_file(path, HEAD)
-    if head is None:
-        raise ValueError(f"{path}: the weights have no {HEAD}")
-    rows = read_rows(head, HEAD, ids)
+    rows = head_rows(path, ids)
     backbone = load_text_model(path)
     if rows.shape[1] != backbone.language_model.args.hidden_size:
         raise ValueError(f"{path}: the LM head does not match the backbone's width")

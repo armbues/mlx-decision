@@ -9,6 +9,11 @@ from ..qwen3_5.load import quantize_like
 from .ministral3 import Model, ModelArgs
 
 
+def build_text_model(config: dict) -> Model:
+    """The text model ``config.json`` describes, its weights not set yet."""
+    return Model(ModelArgs.from_dict(config))
+
+
 def load_text_model(path: str | Path) -> Model:
     """Build the text model described by ``config.json`` and load its weights.
 
@@ -18,7 +23,7 @@ def load_text_model(path: str | Path) -> Model:
     """
     path = Path(path)
     config = json.loads((path / "config.json").read_text())
-    model = Model(ModelArgs.from_dict(config))
+    model = build_text_model(config)
     files = sorted(path.glob("model*.safetensors"))
     if not files:
         raise FileNotFoundError(f"no model*.safetensors files in {path}")

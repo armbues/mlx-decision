@@ -633,6 +633,11 @@ register_family(
 )
 
 
+def _text_matrix(name: str, shape: list[int]) -> bool:
+    """A text-only model's matrices (named as released or as MLX saves them)."""
+    return len(shape) == 2 and name.startswith(("model.", "lm_head.", "language_model."))
+
+
 def _nemotron_detect(path: Path) -> bool:
     """A ``config.json`` that names the model and a ``decision.json`` (the JSON
     alone, for ``download``); refuses settings the family does not apply."""
@@ -652,6 +657,8 @@ register_family(
     detect=_nemotron_detect,
     loader="mlx_decision.models.nemotron.model:load",
     capabilities="mlx_decision.models.nemotron.model:capabilities",
+    converter="mlx_decision.models.nemotron.convert:convert",
+    quantizable=_text_matrix,
     readings=(
         "accuracy",
         "throughput",
@@ -673,6 +680,7 @@ register_family(
         "tokenizer.json",
         "tokenizer_config.json",
         "model*.safetensors",
+        "answer_rows.safetensors",
         "LICENSE",
         "NOTICE",
         "README.md",

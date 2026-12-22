@@ -1,15 +1,18 @@
 """A few rows of a matrix in a model's weight files, without reading the rest.
 
 What the families that answer from their answer codes' rows of the LM head
-(Base Labs, Nemotron) read instead of the whole head."""
+(Base Labs, Nemotron) read instead of the whole head, and the file a
+converted copy keeps those rows in, in place of the head."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 import mlx.core as mx
 
 HEAD = "lm_head.weight"
+# A converted copy's answer-code rows (float32) and their token ids, instead of the head.
+ROWS_FILE = "answer_rows.safetensors"
 
 
 def single_token_ids(tokenizer, codes: Sequence[str]) -> list[int]:
@@ -69,3 +72,38 @@ def read_rows(file: Path, name: str, rows: list[int]) -> mx.array:
     if view is not None:
         picked = picked.view(view)
     return picked.astype(mx.float32)
+
+
+def kept_rows(path: Path, ids: list[int]) -> mx.array | None:
+    """A converted copy's answer-code rows (float32), checked against the
+    tokenizer's code ids; None for a release, which has its LM head."""
+    file = path / ROWS_FILE
+    if not file.exists():
+        return None
+    stored = mx.load(str(file))
+    if stored["token_ids"].tolist() != ids:
+        raise ValueError(f"{path}: {ROWS_FILE} is for other answer-code tokens")
+    return stored["rows"].astype(mx.float32)
+
+
+def write_rows(output: Path, rows: mx.array, ids: list[int]) -> None:
+    """The rows file of a converted copy."""
+    mx.save_safetensors(
+        str(output / ROWS_FILE),
+        {"rows": rows, "token_ids": mx.array(ids, dtype=mx.int32)},
+        metadata={"format": "mlx"},
+    )
+
+
+def keeping_rows(
+    shards: Iterable[Path], ids: list[int], into: dict, names: Sequence[str] = (HEAD,)
+) -> Iterator[Path]:
+    """Hand over ``shards``; once one that holds a matrix of ``names`` is read,
+    keep its rows ``ids`` (taken when the converter asks for the next shard,
+    so before a fetching generator deletes the file)."""
+    for shard in shards:
+        yield shard
+        header = header_of(shard)[0]
+        for name in names:
+            if name in header:
+                into[name] = read_rows(shard, name, ids)

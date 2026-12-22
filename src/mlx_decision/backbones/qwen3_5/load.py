@@ -262,6 +262,7 @@ def convert_text_weights(
     on_step: Callable[[int, int], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
     changed: Callable[[str, mx.array], mx.array] | None = None,
+    build: Callable[[dict], nn.Module] | None = None,
 ) -> dict | None:
     """Write the text model of ``shards`` to ``output``, quantized when ``bits`` is set.
 
@@ -275,14 +276,19 @@ def convert_text_weights(
     each output tensor; once ``cancelled()`` is true, the next source tensor
     raises ``Cancelled``. ``changed(name, value)`` gives the tensor to write
     for a source tensor (by the model's name for it), before any
-    quantization: how a fit's adapters are fused in.
+    quantization: how a fit's adapters are fused in. ``build(config)`` makes
+    the empty text model, for a family on another backbone (Qwen3.5 by
+    default).
     """
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     # A lazily built skeleton (MLX allocates nothing until evaluated): which
     # layers get quantized, and the names and shapes the output must have.
     # Built from a copy: the model args rewrite parts of the config in place.
-    model = Model(ModelArgs.from_dict(copy.deepcopy(config)), lm_head=lm_head)
+    if build is None:
+        model = Model(ModelArgs.from_dict(copy.deepcopy(config)), lm_head=lm_head)
+    else:
+        model = build(copy.deepcopy(config))
     quantization = None
     quantized: set[str] = set()
     if bits is not None:

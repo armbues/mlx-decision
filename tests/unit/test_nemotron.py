@@ -35,7 +35,10 @@ QUESTIONS = {
 
 @pytest.fixture(scope="module")
 def folder(tmp_path_factory):
-    return write_nemotron(tmp_path_factory.mktemp("nemotron") / "tiny-nemotron")
+    path = write_nemotron(tmp_path_factory.mktemp("nemotron") / "tiny-nemotron")
+    for name in ("LICENSE", "NOTICE"):  # a converted copy takes them along
+        (path / name).write_text(f"the release's {name}\n")
+    return path
 
 
 @pytest.fixture(scope="module")
@@ -395,3 +398,89 @@ def test_the_reading_flag(folder):
     assert tokens("--reading", "throughput") < tokens() == tokens("--reading", "accuracy")
     refused = run("--reading", "two-way")
     assert refused.exit_code == 1 and "'accuracy' or 'throughput'" in refused.stderr
+
+
+@pytest.mark.parametrize("bits", [None, 8, 4])
+def test_a_converted_copy_answers_like_the_release(folder, tmp_path, bits):
+    from mlx_decision.convert import convert
+    from mlx_decision.models.stored_rows import ROWS_FILE
+    from mlx_decision.registry import MARKER_FILE
+
+    out = convert(folder, tmp_path / "copy", bits=bits)
+    marker = json.loads((out / MARKER_FILE).read_text())
+    assert marker["family"] == detect_family(out).name == "nemotron"
+    assert (marker["quantization"] or {}).get("bits") == bits
+    for name in ("decision.json", config.TEMPLATE_FILE, "tokenizer.json", "LICENSE", "NOTICE"):
+        assert (out / name).read_bytes() == (folder / name).read_bytes(), name
+    # No LM head; its answer codes' rows in float32 beside the weights.
+    names = set().union(*(mx.load(str(f)).keys() for f in out.glob("model*.safetensors")))
+    assert not any("lm_head" in name for name in names)
+    assert (out / ROWS_FILE).exists()
+    for reading in ("accuracy", "throughput"):
+        base = mlx_decision.load(folder, reading=reading)
+        copy = mlx_decision.load(out, reading=reading)
+        assert mx.array_equal(copy.backend.readout, base.backend.readout)
+        assert copy.info()["precision"] == (f"{bits}-bit" if bits else base.info()["precision"])
+        with mx.stream(mx.cpu):
+            want = values(base.decide("please refund me", QUESTIONS))
+            got = values(copy.decide("please refund me", QUESTIONS))
+        tolerance = {None: 1e-6, 8: 0.02, 4: 0.15}[bits]
+        for name, expected in want.items():
+            assert got[name] == pytest.approx(expected, abs=tolerance)
+
+
+def test_a_conversion_from_shards_fetched_in_turn_keeps_the_rows(folder, model, tmp_path):
+    """As a quantized download: each shard is deleted once the next is asked for."""
+    from mlx_decision.backbones.qwen3_5.load import source_shards
+    from mlx_decision.models.nemotron.convert import convert
+
+    source = shutil.copytree(folder, tmp_path / "source")
+    assert len(source_shards(source)) > 1
+
+    def fetched():
+        for shard in source_shards(source):
+            yield shard
+            shard.unlink()
+
+    convert(source, tmp_path / "out", "tiny", bits=8, shards=fetched())
+    assert not list(source.glob("model*.safetensors"))
+    copy = mlx_decision.load(tmp_path / "out")
+    assert mx.array_equal(copy.backend.readout, model.backend.readout)
+
+
+def test_mixed_precision(folder, model, tmp_path, monkeypatch):
+    from mlx_decision.convert import convert
+    from mlx_decision.models import qwen_convert
+
+    request = {"state": "please refund me", "questions": QUESTIONS}
+    monkeypatch.setattr(qwen_convert, "calibration_requests", lambda: [request])
+    out = convert(folder, tmp_path / "mixed", target_bits=4.5, group_size=32)
+    report = json.loads((out / qwen_convert.SENSITIVITY_FILE).read_text())
+    assert report["average_bits"] <= 4.5
+    copy = mlx_decision.load(out)
+    assert copy.info()["precision"] == "mixed 4.5-bit"
+    assert mx.array_equal(copy.backend.readout, model.backend.readout)
+
+
+def test_a_copy_for_other_answer_codes_is_refused(folder, tmp_path):
+    from mlx_decision.convert import convert
+    from mlx_decision.models.stored_rows import ROWS_FILE
+
+    out = convert(folder, tmp_path / "q8", bits=8)
+    stored = mx.load(str(out / ROWS_FILE))
+    stored["token_ids"] = stored["token_ids"] + 1
+    mx.save_safetensors(str(out / ROWS_FILE), stored)
+    with pytest.raises(ValueError, match="for other answer-code tokens"):
+        mlx_decision.load(out)
+    with pytest.raises(ValueError, match="already quantized"):
+        convert(out, tmp_path / "again", bits=4)
+
+
+def test_the_size_of_a_copy_counts_every_matrix(folder):
+    from mlx_decision.memory import element_count, quantizable_bytes, read_header
+
+    matrices = 0
+    for file in folder.glob("model*.safetensors"):
+        shapes = [entry["shape"] for entry in read_header(file).values()]
+        matrices += sum(4 * element_count(shape) for shape in shapes if len(shape) == 2)
+    assert quantizable_bytes(folder) == matrices  # float32

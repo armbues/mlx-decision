@@ -60,7 +60,14 @@ from ..state_once import (
     question_batches,
     state_cache,
 )
-from ..stored_rows import HEAD, read_rows, single_token_ids, tensor_file
+from ..stored_rows import (
+    HEAD,
+    ROWS_FILE,
+    kept_rows,
+    read_rows,
+    single_token_ids,
+    tensor_file,
+)
 from .config import check_config
 from .prompt import CODES, IMAGE_MARKERS, layout, options, render_question
 
@@ -71,8 +78,6 @@ MAX_CHOICE_OPTIONS = 255
 MAX_SCORE_LEVELS = 10
 REQUIRED_FILES = ("config.json", "tokenizer.json", "readout.json")
 EMBEDDINGS = "model.language_model.embed_tokens.weight"
-# A converted copy's answer-code rows (float32) and their token ids, instead of the head.
-ROWS_FILE = "answer_rows.safetensors"
 # Tokens one batch of questions holds at most: its rows times the prefix and
 # the longest question (the prefix's cache is repeated per row).
 BATCH_TOKENS = 32768
@@ -381,13 +386,8 @@ def weight_files(path: Path, options: dict) -> list[tuple[Path, None]]:
 def answer_rows(path: Path, ids: list[int]) -> mx.array:
     """The answer codes' rows (float32): a converted copy's, checked against the
     tokenizer's code ids, or read from the release's LM head (``head_source``)."""
-    file = path / ROWS_FILE
-    if not file.exists():
-        return read_rows(*head_source(path), ids)
-    stored = mx.load(str(file))
-    if stored["token_ids"].tolist() != ids:
-        raise ValueError(f"{path}: {ROWS_FILE} is for other answer-code tokens")
-    return stored["rows"].astype(mx.float32)
+    rows = kept_rows(path, ids)
+    return read_rows(*head_source(path), ids) if rows is None else rows
 
 
 def _capabilities(max_input_tokens: int, max_image_pixels: int | None = None) -> Capabilities:

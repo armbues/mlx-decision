@@ -1,4 +1,5 @@
-"""Write a Qwen3.5 decision model (Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning) as MLX.
+"""Write a decision model on Qwen3.5 (Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning)
+or on another backbone of the same shape (Nemotron's Ministral 3) as MLX.
 
 The backbone is optionally quantized, uniformly or in mixed precision, a
 LoRA fit's adapters fused into it first when given (the export of a fitted
@@ -63,6 +64,7 @@ def convert_qwen(
     on_step: Callable[[int, int], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
     fit_weights: Path | None = None,
+    build: Callable[[dict], object] | None = None,
 ) -> None:
     """Convert; ``target_bits`` switches to mixed precision (``bits`` is then ignored).
 
@@ -84,7 +86,8 @@ def convert_qwen(
     ``fit.safetensors``: its adapters are fused into the weights before
     anything is quantized (the mixed-precision sweep answers with them, and
     for Clef with the fit's head), and the marker's ``fused`` holds their
-    rank and scale.
+    rank and scale. ``build(config)`` makes the empty text model of a family
+    that is not on Qwen3.5 (``convert_text_weights``).
     """
     if target_bits is not None and load_for_sweep is None:
         raise ValueError(f"{family} models have no mixed precision; use --bits")
@@ -119,6 +122,7 @@ def convert_qwen(
             on_step=on_step,
             cancelled=cancelled,
             changed=changed if fused else None,
+            build=build,
         )
         if fused and unused:
             raise ValueError(

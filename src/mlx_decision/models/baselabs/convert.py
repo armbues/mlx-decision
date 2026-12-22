@@ -9,18 +9,15 @@ backbone and the vision tower, kept as stored so images need no new
 conversion later.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from pathlib import Path
-
-import mlx.core as mx
 
 from ...backbones.qwen3_5.load import source_shards
 from ...backbones.qwen3_5.tokenizer import load_tokenizer
 from ..qwen_convert import convert_qwen
-from ..stored_rows import HEAD, header_of, read_rows
+from ..stored_rows import HEAD, keeping_rows, read_rows, write_rows
 from .model import (
     EMBEDDINGS,
-    ROWS_FILE,
     code_token_ids,
     head_source,
     ties_head,
@@ -43,22 +40,6 @@ def _load_for_sweep(path: Path):
     return load(path, prefix_cache_gb=0)
 
 
-def keeping_rows(
-    shards: Iterable[Path], ids: list[int], into: dict, tied: bool = False
-) -> Iterator[Path]:
-    """Hand over ``shards``; once the one with the LM head is read, keep its
-    answer-code rows, and with ``tied`` the embeddings' too (taken when the
-    converter asks for the next shard, so before a fetching generator
-    deletes the file)."""
-    names = (HEAD, EMBEDDINGS) if tied else (HEAD,)
-    for shard in shards:
-        yield shard
-        header = header_of(shard)[0]
-        for name in names:
-            if name in header:
-                into[name] = read_rows(shard, name, ids)
-
-
 def convert(
     path: Path,
     output: Path,
@@ -72,7 +53,8 @@ def convert(
     kept: dict = {}
     if target_bits is None:
         files = source_shards(path) if shards is None else shards
-        streamed = keeping_rows(files, ids, kept, ties_head(path))
+        names = (HEAD, EMBEDDINGS) if ties_head(path) else (HEAD,)
+        streamed = keeping_rows(files, ids, kept, names)
     else:
         streamed = shards  # mixed precision reads the folder (and refuses shards)
     convert_qwen(
@@ -91,8 +73,4 @@ def convert(
     rows = kept.get(HEAD, kept.get(EMBEDDINGS))
     if rows is None:
         rows = read_rows(*head_source(path), ids)
-    mx.save_safetensors(
-        str(output / ROWS_FILE),
-        {"rows": rows, "token_ids": mx.array(ids, dtype=mx.int32)},
-        metadata={"format": "mlx"},
-    )
+    write_rows(output, rows, ids)

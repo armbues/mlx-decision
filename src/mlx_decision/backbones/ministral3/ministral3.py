@@ -225,8 +225,9 @@ class Model(nn.Module):
     def make_cache(self):
         return [ConcatenateKVCache() for _ in self.language_model.layers]
 
-    def sanitize(self, weights):
-        """The text model's weights by our names; the output embeddings are left out."""
+    def sanitize(self, weights, release: Optional[bool] = None):
+        """The text model's weights by our names; the output embeddings are left out.
+        ``release``, there for the Qwen3.5 model's signature, makes no difference."""
         prefix = "language_model."
         named = {k if k.startswith(prefix) else prefix + k: v for k, v in weights.items()}
         return {k: v for k, v in named.items() if not k.startswith(prefix + "lm_head.")}

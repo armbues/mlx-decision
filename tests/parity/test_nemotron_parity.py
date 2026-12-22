@@ -33,6 +33,7 @@ FILES = (
 REQUESTS = {case["id"]: case for file in FILES for case in json.loads((HERE / file).read_text())}
 FIXTURE = json.loads((HERE / "nemotron" / "reference.json").read_text())
 REFERENCE = FIXTURE["results"]
+BF16_FILE = HERE / "nemotron" / "reference-bf16.json"
 UNNAMED = "instructions is required"  # the release's refusal of a missing field
 READ = [case_id for case_id, result in REFERENCE.items() if "refused" not in result]
 ANSWERED = [case_id for case_id in READ if "answers" in REFERENCE[case_id]]
@@ -201,3 +202,60 @@ def test_tiny_models_answer_as_the_release(models, shape, reading, case_id):
         else:
             values = list(answer.probabilities.values())
             assert values == pytest.approx(reference, abs=TOLERANCE), question_id
+
+
+@pytest.mark.slow
+@pytest.mark.weights
+@pytest.mark.parametrize("reading", READINGS)
+def test_bf16_answers_as_the_release(reading):
+    """About 5 min for accuracy and 2.5 for throughput on the M2 Ultra: the
+    release folder in bf16 answers the requests of the bf16 reference up to
+    4,096 tokens a question, and one past 16,384, as the release's code does in
+    bf16 on MPS.
+
+    Measured 2026-12-22 on the M2 Ultra over the whole reference (109 requests,
+    338 questions, up to 24,336 tokens): accuracy max 0.031
+    (nem_over_1024_options.q10), mean 0.0007; throughput max 0.037
+    (nem_option_descriptions.kinds), mean 0.0008; past 16,384 tokens within
+    0.015. In each, one top answer changed, an exact tie in the release's.
+    """
+    import os
+
+    from test_parity import MARGIN, MEAN_TOLERANCE
+
+    BF16_TOLERANCE = 0.04
+
+    root = os.environ.get("MLX_DECISION_MODELS")
+    path = Path(root) / "nemotron-3.5-decision-8b" if root else None
+    if path is None or not path.is_dir():
+        pytest.skip("no nemotron-3.5-decision-8b in MLX_DECISION_MODELS")
+    if not BF16_FILE.exists():
+        pytest.skip("no reference-bf16.json (scripts/make_nemotron_reference.py --model)")
+    reference = json.loads(BF16_FILE.read_text())["results"]
+    model = mlx_decision.load(path, reading=reading)
+    differences, worst, decided_flips = [], (0.0, None), []
+    for case_id, expected in reference.items():
+        # Questions without instructions are asked by their id here. No question
+        # sees another in either layout, so the rest are read as before.
+        body = request(case_id)
+        body.questions = {q: body.questions[q] for q in body.questions if q not in unasked(case_id)}
+        longest = max(question["tokens"] for question in expected["questions"])
+        if not body.questions or (longest > 4096 and case_id != LONG):
+            continue
+        result = model.decide_request(body)
+        for question_id, answer in result.answers.items():
+            if answer.type == "noul":
+                got = [1 - answer.noul, answer.noul]
+            else:
+                got = list(answer.probabilities.values())
+            want = softmax(expected["answers"][reading][question_id])
+            pairs = list(zip(got, want, strict=True))
+            differences += [abs(a - b) for a, b in pairs]
+            worst = max(worst, (max(abs(a - b) for a, b in pairs), f"{case_id}.{question_id}"))
+            first, second = sorted(want, reverse=True)[:2]
+            if first - second > MARGIN and got.index(max(got)) != want.index(first):
+                decided_flips.append(f"{case_id}.{question_id}")
+    mean = sum(differences) / len(differences)
+    assert worst[0] <= BF16_TOLERANCE, f"max |dp| {worst[0]:.4f} at {worst[1]}"
+    assert mean <= MEAN_TOLERANCE, f"mean |dp| {mean:.5f}"
+    assert not decided_flips

@@ -43,6 +43,7 @@ def _models(root: Path) -> dict[str, Path]:
     models["clef-8bit"] = convert(models["clef-vision"], root / "clef-8bit", bits=8)
     models["d3-8bit"] = convert(models["d3"], root / "d3-8bit", bits=8)
     models["baselabs-8bit"] = convert(models["baselabs"], root / "baselabs-8bit", bits=8)
+    models["nemotron-8bit"] = convert(models["nemotron"], root / "nemotron-8bit", bits=8)
     models["laya-fit"] = write_fitted(root / "laya-fit", models["laya"])
     models["h2o-fit"] = write_fitted(root / "h2o-fit", models["h2o"])
     models["nemotron-fit"] = write_fitted(root / "nemotron-fit", models["nemotron"])
@@ -75,6 +76,7 @@ CASES = [
     ("nemotron", {}),
     ("nemotron", {"max_input_tokens": 100_000}),
     ("nemotron", {"reading": "throughput"}),
+    ("nemotron-8bit", {"reading": "throughput"}),
     ("nemotron-fit", {}),
     ("nemotron-fit", {"max_input_tokens": 1000}),
     ("h2o", {}),
