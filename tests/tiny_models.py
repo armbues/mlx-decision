@@ -896,6 +896,133 @@ def write_baselabs(
     return folder
 
 
+# Nemotron 3.5 Decision (Ministral 3, read both ways). ``release``: its position
+# settings; ``early``: the original length cut to 64 tokens, so short inputs
+# reach the query scaling and the YaRN frequencies of long ones.
+NEMOTRON_SHAPES = {"release": 16384, "early": 64}
+NEMOTRON_CONFIG = {
+    "architectures": ["NemotronForDecision"],
+    "attention_bias": False,
+    "attention_dropout": 0.0,
+    "bos_token_id": 1,
+    "eos_token_id": 11,
+    "head_dim": 16,
+    "hidden_act": "silu",
+    "hidden_size": 64,
+    "initializer_range": 0.02,
+    "intermediate_size": 128,
+    "is_causal": False,
+    "mask_token_id": 100,
+    "max_position_embeddings": 262144,
+    "mlp_bias": False,
+    "model_max_length": 131073,
+    "model_type": "ministral3",
+    "num_attention_heads": 4,
+    "num_hidden_layers": 3,
+    "num_key_value_heads": 2,
+    "pad_token_id": None,
+    "rms_norm_eps": 1e-05,
+    "rope_parameters": {
+        "beta_fast": 32.0,
+        "beta_slow": 1.0,
+        "factor": 16.0,
+        "llama_4_scaling_beta": 0.1,
+        "mscale": 1.0,
+        "mscale_all_dim": 1.0,
+        "original_max_position_embeddings": 16384,
+        "rope_theta": 5000000.0,
+        "rope_type": "yarn",
+    },
+    "sliding_window": None,
+    "state_end_token_id": 101,
+    "tie_word_embeddings": False,
+    "torch_dtype": "float32",
+    "use_cache": False,
+    "vocab_size": 131072,
+}
+# The release's small files that describe its prompt and answers.
+NEMOTRON_FILES = (
+    "decision.json",
+    "decision_template.jinja",
+    "special_tokens_map.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "LICENSE",
+    "NOTICE",
+)
+
+
+def nemotron_config(shape: str = "release") -> dict:
+    """The ``config.json`` of a tiny Nemotron model in ``shape`` (``NEMOTRON_SHAPES``)."""
+    rope = {
+        **NEMOTRON_CONFIG["rope_parameters"],
+        "original_max_position_embeddings": NEMOTRON_SHAPES[shape],
+    }
+    return {**NEMOTRON_CONFIG, "rope_parameters": rope}
+
+
+def write_nemotron(folder: Path, files_from: Path, seed: int = 0, shape: str = "release") -> Path:
+    """A Nemotron 3.5 Decision release folder: tiny random weights, float32.
+
+    Names and layouts are the release's (``model.*`` and ``lm_head.weight`` in
+    shards with an index), the vocabulary its size; ``files_from`` (a release
+    folder) supplies the tokenizer, the prompt template and ``decision.json``.
+    """
+    import shutil
+
+    config = nemotron_config(shape)
+    width, vocab, inner = (
+        config[key] for key in ("hidden_size", "vocab_size", "intermediate_size")
+    )
+    heads, kv = (
+        config[key] * config["head_dim"] for key in ("num_attention_heads", "num_key_value_heads")
+    )
+    shapes = {
+        "lm_head.weight": (vocab, width),
+        "model.embed_tokens.weight": (vocab, width),
+        "model.norm.weight": (width,),
+    }
+    for index in range(config["num_hidden_layers"]):
+        layer = f"model.layers.{index}"
+        shapes |= {
+            f"{layer}.input_layernorm.weight": (width,),
+            f"{layer}.post_attention_layernorm.weight": (width,),
+            f"{layer}.self_attn.q_proj.weight": (heads, width),
+            f"{layer}.self_attn.k_proj.weight": (kv, width),
+            f"{layer}.self_attn.v_proj.weight": (kv, width),
+            f"{layer}.self_attn.o_proj.weight": (width, heads),
+            f"{layer}.mlp.gate_proj.weight": (inner, width),
+            f"{layer}.mlp.up_proj.weight": (inner, width),
+            f"{layer}.mlp.down_proj.weight": (width, inner),
+        }
+    last = {"lm_head.weight", "model.norm.weight"}
+    shards = {
+        "model-00001-of-00002.safetensors": sorted(set(shapes) - last),
+        "model-00002-of-00002.safetensors": sorted(last),
+    }
+    folder.mkdir(parents=True, exist_ok=True)
+    weight_map = {}
+    total = 0
+    for file, names in shards.items():
+        tensors = {}
+        for name in names:
+            values = _random(name, shapes[name], seed)
+            if len(shapes[name]) == 1:
+                values = values + 1  # around the norms' usual scale
+            elif name.startswith("model.layers."):
+                values = values * 4  # large enough for the state to move the answers
+            tensors[name] = mx.array(values)
+        mx.save_safetensors(str(folder / file), tensors, metadata={"format": "pt"})
+        weight_map.update(dict.fromkeys(names, file))
+        total += sum(t.nbytes for t in tensors.values())
+    index = {"metadata": {"total_size": total}, "weight_map": dict(sorted(weight_map.items()))}
+    (folder / "model.safetensors.index.json").write_text(json.dumps(index, indent=2) + "\n")
+    (folder / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+    for name in NEMOTRON_FILES:
+        shutil.copy(Path(files_from) / name, folder / name)
+    return folder
+
+
 MODERNBERT = {
     "vocab_size": 64,
     "hidden_size": 64,
