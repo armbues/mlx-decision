@@ -407,6 +407,41 @@ def test_checkpointing_leaves_the_gradients_alone(model):
             assert mx.allclose(kept[name], grad, rtol=1e-4, atol=floor).item(), name
 
 
+def test_a_step_s_gradients_are_clipped_to_the_norm(tmp_path, monkeypatch):
+    """The optimizer gets every step's gradients scaled down to ``CLIP_NORM``, in
+    their direction, and as they are when they are smaller."""
+    import mlx.optimizers as optim
+
+    from mlx_decision.training import lora
+
+    folder = write_d1(tmp_path / "d1")
+    update = optim.AdamW.update
+
+    def first_step(clip):
+        given = []
+
+        def spy(self, model, gradients):
+            given.append({name: np.array(value) for name, value in tree_flatten(gradients)})
+            return update(self, model, gradients)
+
+        monkeypatch.setattr(lora, "CLIP_NORM", clip)
+        monkeypatch.setattr(optim.AdamW, "update", spy)
+        with on_cpu():
+            backend, trainee, items = perturbed_trainee(mlx_decision.load(folder))
+            lora.train(backend, trainee, items, items, epochs=1)
+        return given[0]
+
+    def norm(gradients):
+        return float(np.sqrt(sum((value**2).sum() for value in gradients.values())))
+
+    plain = first_step(1e9)
+    size = norm(plain)
+    clipped = first_step(size / 4)
+    assert norm(clipped) == pytest.approx(size / 4, rel=1e-3)
+    for name, value in plain.items():
+        np.testing.assert_allclose(clipped[name], value / 4, rtol=1e-3, atol=1e-7 * size)
+
+
 # Adapters in a fitted folder
 
 

@@ -714,7 +714,8 @@ and v1.2.3 fit as above.
   questions (Base Labs, d3.1-nano, H2O-Lightning one-way, d1), training runs each
   question's whole prompt, which gives the same answers at more
   compute for examples with many questions. AdamW 1e-4 (`--learning-rate`; above about
-  3e-4 the fit breaks down), a short warm-up and a linear decay; rank 8
+  3e-4 the fit breaks down), a short warm-up and a linear decay, gradients
+  clipped to norm 1; rank 8
   (`--rank`; the adapters' scale is 16 / rank, so the learning rate
   stays right when the rank changes). Text examples go in batches of up
   to 4,096 tokens and 16 rows, examples with images one at a time with 8

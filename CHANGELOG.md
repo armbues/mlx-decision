@@ -69,6 +69,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `training fit --method lora` clips each step's gradients to norm 1, as
+  the head fit and the fine-tune do, so one unusual batch does not throw
+  the training off. A new LoRA fit differs slightly from one made before
+  with the same data and seed.
 - `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.6
   (before: v1.4.2). Folders holding v1.4.2 or v1.2.3 load and answer as
   before.

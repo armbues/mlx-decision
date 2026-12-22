@@ -140,6 +140,9 @@ LEARNING_RATE = 1e-4
 EPOCHS = 2
 WEIGHT_DECAY = 0.01
 WARMUP = 0.05
+# Each step's gradients are clipped to this global norm, as the head fit's and
+# the fine-tune's are: a batch far off the others does not throw the run.
+CLIP_NORM = 1.0
 # Text passes go in batches of at most this many padded tokens and rows.
 BATCH_TOKENS = 4096
 BATCH_ROWS = 16
@@ -267,8 +270,8 @@ def train(
     stopped=None,
 ) -> Trained:
     """Train ``trainee`` (adapters already added) on ``fit_items``: AdamW with a
-    short warm-up and linear decay, each decoder layer checkpointed, the dev
-    loss checked ``CHECKS_PER_EPOCH`` times an epoch (``check_steps``);
+    short warm-up and linear decay, gradients clipped to norm 1, each decoder
+    layer checkpointed, the dev loss checked ``CHECKS_PER_EPOCH`` times an epoch (``check_steps``);
     afterwards it holds the check with the lowest dev loss (with
     ``early_stop``, ``PATIENCE`` checks in a row worse than the best end the
     run). A head trains in float32 and is back in its dtype afterwards.
@@ -318,6 +321,7 @@ def train(
                 summed = grads if summed is None else tree_map(mx.add, summed, grads)
                 mx.eval(value, summed)
                 step_loss += value.item() * weight
+        summed, _ = optim.clip_grad_norm(summed, CLIP_NORM)
         optimizer.update(trainee, summed)
         mx.eval(trainee.trainable_parameters(), optimizer.state)
         return step_loss
