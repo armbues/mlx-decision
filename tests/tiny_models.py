@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import mlx.core as mx
-from tokenizers import Tokenizer, models, pre_tokenizers
+from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 
 from mlx_decision.backbones.qwen3_5.load import save_text_model
 from mlx_decision.backbones.qwen3_5.qwen3_5 import Model, ModelArgs
@@ -961,6 +961,46 @@ def nemotron_config(shape: str = "release") -> dict:
     return {**NEMOTRON_CONFIG, "rope_parameters": rope}
 
 
+def _write_nemotron_files(folder: Path) -> None:
+    """The small files ``write_nemotron`` needs without a release: the template
+    and settings as released, but a tokenizer that knows the control tokens,
+    the bytes and the two-letter answer codes only."""
+    from itertools import product
+    from string import ascii_letters, ascii_uppercase, digits
+
+    from mlx_decision.models.nemotron import config, prompt
+
+    letters = ascii_uppercase + ascii_letters[:26] + digits
+    pairs = [a + b for a, b in product(ascii_uppercase, repeat=2)]
+    codes = [*letters, *pairs][:256]
+    settings = {
+        "labels": {"choice": codes, "score": codes, "noul": codes[:2]},
+        **config.DECISION_SETTINGS,
+    }
+    (folder / "decision.json").write_text(json.dumps(settings, indent=2) + "\n")
+    start, answer = (text.replace("\n", "\\n") for text in (prompt.STATE_START, prompt.ANSWER))
+    (folder / config.TEMPLATE_FILE).write_text(
+        "{%- if decision_part != 'question' -%}\n"
+        f"{{{{- '{start}' -}}}}\n"
+        "{%- endif -%}\n"
+        "{{- decision_content -}}\n"
+        "{%- if decision_part != 'state' -%}\n"
+        f"{{{{- '{answer}' -}}}}\n"
+        "{%- endif -%}\n"
+    )
+    control = [f"<SPECIAL_{index}>" for index in range(120)]
+    control[:3] = ["<unk>", "<s>", "</s>"]
+    control[10:14] = ["<|im_start|>", "<|im_end|>", "<think>", "</think>"]
+    words = [*control, *sorted(pre_tokenizers.ByteLevel.alphabet()), *pairs]
+    tokenizer = Tokenizer(
+        models.BPE({word: index for index, word in enumerate(words)}, [tuple(p) for p in pairs])
+    )
+    tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    tokenizer.decoder = decoders.ByteLevel()
+    tokenizer.add_special_tokens(control)
+    tokenizer.save(str(folder / "tokenizer.json"))
+
+
 def write_nemotron(
     folder: Path, files_from: Path | None = None, seed: int = 0, shape: str = "release"
 ) -> Path:
@@ -969,7 +1009,7 @@ def write_nemotron(
     Names and layouts are the release's (``model.*`` and ``lm_head.weight`` in
     shards with an index), the vocabulary its size; ``files_from`` (a release
     folder) supplies the tokenizer, the prompt template and ``decision.json``;
-    without it the folder holds the backbone only (config and weights).
+    without it they are made here, with a small byte-level tokenizer.
     """
     import shutil
 
@@ -1021,7 +1061,10 @@ def write_nemotron(
     index = {"metadata": {"total_size": total}, "weight_map": dict(sorted(weight_map.items()))}
     (folder / "model.safetensors.index.json").write_text(json.dumps(index, indent=2) + "\n")
     (folder / "config.json").write_text(json.dumps(config, indent=2) + "\n")
-    for name in NEMOTRON_FILES if files_from is not None else ():
+    if files_from is None:
+        _write_nemotron_files(folder)
+        return folder
+    for name in NEMOTRON_FILES:
         shutil.copy(Path(files_from) / name, folder / name)
     return folder
 

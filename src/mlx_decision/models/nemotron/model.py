@@ -1,0 +1,145 @@
+"""The Nemotron 3.5 Decision backend: Ministral 3 with an answer-code readout.
+
+A letter-readout family (``models.letter``) on another backbone: each
+question is one sequence with the state (``prompt``), every token seeing
+every other, and the answer is the LM head's logits of the options' codes at
+the last token. Only the codes' rows of the LM head are read, in float32;
+the rest of it stays on disk. Control tokens spelled out in a request are
+encoded as plain text (``quoting``), so no request can end its turn. A
+question without instructions is asked by its id.
+"""
+
+from pathlib import Path
+
+import mlx.core as mx
+
+from ...backbones.ministral3.load import load_text_model
+from ...backend import Capabilities
+from ...errors import DecisionError
+from ...tokenizer_file import read_tokenizer
+from ...types import Request
+from .. import letter
+from ..letter import Encoded, LetterBackend, Preset
+from ..qwen import precision
+from ..stored_rows import HEAD, read_rows, single_token_ids, tensor_file
+from .config import (
+    INPUT_TOKEN_LIMIT,
+    READOUT_ID,
+    STATE_END_ID,
+    TEMPLATE_FILE,
+    check_template,
+    read_codes,
+)
+from .prompt import (
+    ANSWER,
+    READOUT,
+    STATE_END,
+    STATE_START,
+    as_json,
+    asked,
+    check_options,
+    options,
+    question_part,
+    render,
+    state_part,
+)
+from .quoting import Quoting
+
+# As NVIDIA's own serving examples; the release allows INPUT_TOKEN_LIMIT.
+MAX_INPUT_TOKENS = 32768
+REQUIRED_FILES = ("config.json", "decision.json", TEMPLATE_FILE, "tokenizer.json")
+PRESET = Preset(
+    render=render,
+    options=options,
+    describe=as_json,
+    max_input_tokens=MAX_INPUT_TOKENS,
+    input_token_limit=INPUT_TOKEN_LIMIT,
+    images=False,
+)
+
+
+class NemotronBackend(LetterBackend):
+    def __init__(
+        self,
+        name,
+        backbone,
+        rows: mx.array,
+        tokenizer,
+        codes: list[str],
+        max_input_tokens: int | None = None,
+        path: Path | None = None,
+    ):
+        """``rows`` are the answer codes' LM-head rows (float32, ``[codes, width]``)."""
+        super().__init__(
+            name, backbone, rows, tokenizer, codes, 1.0, PRESET, max_input_tokens, path
+        )
+        self.quoting = Quoting(tokenizer)
+
+    def state_ids(self, state) -> list[int]:
+        """The tokens every question's sequence starts with, the state's end included."""
+        return [*self.quoting.encode(STATE_START, state_part(state), ""), STATE_END_ID]
+
+    def question_ids(self, question) -> list[int]:
+        """A question's tokens after the state."""
+        return self.quoting.encode("", question_part(question, self.codes), ANSWER)
+
+    def encode(self, request: Request, image_tokens: list[int] = ()) -> list[Encoded]:
+        """Every question's token ids; refuses the request if one is over the limit."""
+        for question_id, question in request.questions.items():
+            check_options(question, f"questions.{question_id}")
+        limit = self.capabilities.max_input_tokens
+        state = self.state_ids(request.state)
+        encoded = []
+        for question_id, question in request.questions.items():
+            ids = state + self.question_ids(asked(question_id, question))
+            if len(ids) > limit:
+                raise DecisionError(
+                    f"the question with its state needs {len(ids)} tokens; "
+                    f"the limit is {limit} and input is not cut",
+                    param=f"questions.{question_id}",
+                )
+            encoded.append(Encoded(question_id, options(question)[0], ids))
+        return encoded
+
+
+def capabilities(path: Path, options: dict) -> Capabilities:
+    """What ``load(path, **options)`` gives the backend, from the folder's config files."""
+    limit = options.get("max_input_tokens")
+    letter._check_input_limit(PRESET, limit)
+    return letter._capabilities(PRESET, read_codes(path), limit, False, 0)
+
+
+def load(path: Path, max_input_tokens: int | None = None) -> NemotronBackend:
+    """Load Nemotron 3.5 Decision from a release folder.
+
+    ``max_input_tokens`` sets the limit per question (the state and that
+    question's tokens): 32,768 by default, up to 131,072; longer input is
+    refused, never cut.
+    """
+    letter._check_input_limit(PRESET, max_input_tokens)
+    # Checked before the backbone, which takes a while to load.
+    for name in REQUIRED_FILES:
+        if not (path / name).exists():
+            raise FileNotFoundError(f"{path}: {name} is missing")
+    codes = read_codes(path)
+    check_template(path)
+    if not any(path.glob("model*.safetensors")):
+        raise FileNotFoundError(f"{path}: no model*.safetensors weights")
+    tokenizer = read_tokenizer(path / "tokenizer.json")
+    for token, expected in ((READOUT, READOUT_ID), (STATE_END, STATE_END_ID)):
+        if tokenizer.token_to_id(token) != expected:
+            raise ValueError(f"{path}: the tokenizer's {token} is not token {expected}")
+    ids = single_token_ids(tokenizer, codes)
+    head = tensor_file(path, HEAD)
+    if head is None:
+        raise ValueError(f"{path}: the weights have no {HEAD}")
+    rows = read_rows(head, HEAD, ids)
+    backbone = load_text_model(path)
+    if rows.shape[1] != backbone.language_model.args.hidden_size:
+        raise ValueError(f"{path}: the LM head does not match the backbone's width")
+    mx.eval(rows)
+    backend = NemotronBackend(
+        path.resolve().name, backbone, rows, tokenizer, codes, max_input_tokens, path
+    )
+    backend.precision = precision(path, backbone)
+    return backend

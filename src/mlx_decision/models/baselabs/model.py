@@ -60,6 +60,7 @@ from ..state_once import (
     question_batches,
     state_cache,
 )
+from ..stored_rows import HEAD, read_rows, single_token_ids, tensor_file
 from .config import check_config
 from .prompt import CODES, IMAGE_MARKERS, layout, options, render_question
 
@@ -69,7 +70,6 @@ INPUT_TOKEN_LIMIT = 262144
 MAX_CHOICE_OPTIONS = 255
 MAX_SCORE_LEVELS = 10
 REQUIRED_FILES = ("config.json", "tokenizer.json", "readout.json")
-HEAD = "lm_head.weight"
 EMBEDDINGS = "model.language_model.embed_tokens.weight"
 # A converted copy's answer-code rows (float32) and their token ids, instead of the head.
 ROWS_FILE = "answer_rows.safetensors"
@@ -95,29 +95,8 @@ class Encoded:
 
 
 def code_token_ids(tokenizer) -> list[int]:
-    """Each answer code's token: every code must be one token that decodes back to it."""
-    ids = []
-    for code in CODES:
-        tokens = tokenizer.encode(code, add_special_tokens=False).ids
-        if len(tokens) != 1 or tokenizer.decode(tokens) != code:
-            raise ValueError(f"the answer code {code!r} is not a single token of the tokenizer")
-        ids.append(tokens[0])
-    if len(set(ids)) != len(ids):
-        raise ValueError("two answer codes share a token")
-    return ids
-
-
-# safetensors dtypes and the NumPy dtype their bytes are read as.
-_DTYPES = {"BF16": ("uint16", mx.bfloat16), "F16": ("float16", None), "F32": ("float32", None)}
-
-
-def _header(file: Path) -> tuple[dict, int]:
-    """A safetensors file's header and where its data starts."""
-    import struct
-
-    with open(file, "rb") as handle:
-        (length,) = struct.unpack("<Q", handle.read(8))
-        return json.loads(handle.read(length)), 8 + length
+    """Each answer code's token id."""
+    return single_token_ids(tokenizer, CODES)
 
 
 def ties_head(path: Path) -> bool:
@@ -128,55 +107,22 @@ def ties_head(path: Path) -> bool:
     return isinstance(text, dict) and text.get("tie_word_embeddings") is True
 
 
-def _tensor_file(path: Path, name: str) -> Path | None:
-    """The weight file holding the tensor ``name``, if any does."""
-    index = path / "model.safetensors.index.json"
-    if index.exists():
-        found = json.loads(index.read_text())["weight_map"].get(name)
-        return path / found if found else None
-    for file in sorted(path.glob("model*.safetensors")):
-        if name in _header(file)[0]:
-            return file
-    return None
-
-
 def head_source(path: Path) -> tuple[Path, str]:
     """The weight file and tensor the answer codes' rows come from, as the
     release's transformers picks them: the stored LM head (tied or not; it
     ties only equal tensors and otherwise keeps the stored one), else the
     embeddings when the config ties the head to them."""
-    file = _tensor_file(path, HEAD)
+    file = tensor_file(path, HEAD)
     if file is not None:
         return file, HEAD
     if not ties_head(path):
         raise ValueError(
             f"{path}: the weights have no {HEAD}, and config.json does not tie it to the embeddings"
         )
-    file = _tensor_file(path, EMBEDDINGS)
+    file = tensor_file(path, EMBEDDINGS)
     if file is None:
         raise ValueError(f"{path}: the weights have neither {HEAD} nor {EMBEDDINGS}")
     return file, EMBEDDINGS
-
-
-def read_rows(file: Path, name: str, rows: list[int]) -> mx.array:
-    """Rows of a 2-D tensor in a safetensors file, in float32, reading only those rows."""
-    import numpy as np
-
-    header, start = _header(file)
-    entry = header[name]
-    if entry["dtype"] not in _DTYPES:
-        raise ValueError(f"{file.name}: {name} is stored as {entry['dtype']}, not a float type")
-    stored, view = _DTYPES[entry["dtype"]]
-    count, width = entry["shape"]
-    if max(rows) >= count:
-        raise ValueError(f"{file.name}: {name} has {count} rows, row {max(rows)} asked for")
-    first = entry["data_offsets"][0]
-    data = np.memmap(file, dtype=stored, mode="r", offset=start + first, shape=(count, width))
-    picked = mx.array(np.ascontiguousarray(data[rows]))
-    del data
-    if view is not None:
-        picked = picked.view(view)
-    return picked.astype(mx.float32)
 
 
 class BaseLabsBackend:

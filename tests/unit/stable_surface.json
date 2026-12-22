@@ -1346,6 +1346,13 @@
     "position": 1
    }
   },
+  "nemotron": {
+   "max_input_tokens": {
+    "default": null,
+    "kind": "positional_or_keyword",
+    "position": 1
+   }
+  },
   "pplx": {
    "max_image_pixels": {
     "default": null,

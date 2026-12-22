@@ -8,6 +8,7 @@ const FAMILIES = {
   d3: ["d3", "#5b5bd6"],
   glide: ["GL", "#8e44c4"],
   baselabs: ["BL", "#8a5a33"],
+  nemotron: ["Nm", "#5c8a00"],
   h2o: ["H2", "#d4a20b"],
   d1lfm3: ["dL", "#1d5c9e"],
   d1: ["d1", "#2f7dd1"],

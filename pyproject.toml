@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Run and fine-tune decision models locally on Apple Silicon with MLX, from Python, the command line, a Jev-compatible server or the Studio in your browser"
 readme = "README.md"
 requires-python = ">=3.12"
-license = "MIT AND Apache-2.0"
+license = "MIT AND Apache-2.0 AND LicenseRef-OpenMDW-1.1"
 license-files = ["LICENSE", "LICENSES/*"]
 authors = [{ name = "Armin Buescher" }]
 keywords = [

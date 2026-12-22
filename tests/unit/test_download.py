@@ -137,7 +137,7 @@ def test_an_unsupported_model_needs_yes(hub):
     result = invoke("Qwen/Qwen3.5-9B")
     assert result.exit_code == 1
     assert "not a supported decision model" in result.stderr
-    families = "clef, pplx, d3, glide, baselabs, h2o, d1lfm3, d1, laya, julia"
+    families = "clef, pplx, d3, glide, baselabs, nemotron, h2o, d1lfm3, d1, laya, julia"
     assert f"known families: {families}" in result.stderr
     assert len(hub) == 1  # only the JSON files
     result = invoke("Qwen/Qwen3.5-9B", "--yes")

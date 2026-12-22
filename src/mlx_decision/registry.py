@@ -628,6 +628,47 @@ register_family(
 )
 
 
+def _nemotron_detect(path: Path) -> bool:
+    """A ``config.json`` that names the model and a ``decision.json`` (the JSON
+    alone, for ``download``); refuses settings the family does not apply."""
+    from .models.nemotron.config import is_nemotron, read_codes
+
+    if not is_nemotron(path):
+        return False
+    try:
+        read_codes(path)
+    except ValueError as error:
+        raise UnknownFormat(str(error)) from None
+    return True
+
+
+register_family(
+    "nemotron",
+    detect=_nemotron_detect,
+    loader="mlx_decision.models.nemotron.model:load",
+    capabilities="mlx_decision.models.nemotron.model:capabilities",
+    pins=(
+        (
+            "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
+            "cb83b363e8cbef0b2345a5f656eee0c5fc820146",
+        ),
+    ),
+    # Not the release's code, chat template or model card annexes.
+    files=(
+        "config.json",
+        "decision.json",
+        "decision_template.jinja",
+        "model.safetensors.index.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "model*.safetensors",
+        "LICENSE",
+        "NOTICE",
+        "README.md",
+    ),
+)
+
+
 def _h2o_detect(path: Path) -> bool:
     """``serve_config.json`` with the option labels, or from v2.0 the Cygnet
     prompt contract with its wide labels (the JSON alone, for ``download``)."""

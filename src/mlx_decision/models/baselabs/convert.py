@@ -17,14 +17,12 @@ import mlx.core as mx
 from ...backbones.qwen3_5.load import source_shards
 from ...backbones.qwen3_5.tokenizer import load_tokenizer
 from ..qwen_convert import convert_qwen
+from ..stored_rows import HEAD, header_of, read_rows
 from .model import (
     EMBEDDINGS,
-    HEAD,
     ROWS_FILE,
-    _header,
     code_token_ids,
     head_source,
-    read_rows,
     ties_head,
 )
 
@@ -55,7 +53,7 @@ def keeping_rows(
     names = (HEAD, EMBEDDINGS) if tied else (HEAD,)
     for shard in shards:
         yield shard
-        header = _header(shard)[0]
+        header = header_of(shard)[0]
         for name in names:
             if name in header:
                 into[name] = read_rows(shard, name, ids)

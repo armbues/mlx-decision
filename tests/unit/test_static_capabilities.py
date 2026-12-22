@@ -20,6 +20,7 @@ from tiny_models import (
     write_d3,
     write_h2o,
     write_marker,
+    write_nemotron,
     write_pplx,
 )
 
@@ -31,6 +32,7 @@ def _models(root: Path) -> dict[str, Path]:
         "pplx": write_pplx(root / "pplx"),
         "d3": write_d3(root / "d3"),
         "baselabs": write_baselabs(root / "baselabs"),
+        "nemotron": write_nemotron(root / "nemotron"),
         "h2o": write_h2o(root / "h2o"),
         "d1lfm3": write_d1lfm3(root / "d1lfm3"),
         "d1": write_d1(root / "d1"),
@@ -69,6 +71,8 @@ CASES = [
     ("baselabs", {}),
     ("baselabs", {"max_input_tokens": 100_000, "prefix_cache_gb": 0}),
     ("baselabs-8bit", {}),
+    ("nemotron", {}),
+    ("nemotron", {"max_input_tokens": 100_000}),
     ("h2o", {}),
     ("h2o", {"max_input_tokens": 1000, "noul_floor": 0, "prefix_cache_gb": 0}),
     ("d1lfm3", {}),
