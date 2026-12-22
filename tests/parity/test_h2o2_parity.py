@@ -20,6 +20,7 @@ The model runs on the CPU here: on the GPU, float32 matmuls use TF32.
 import base64
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import mlx.core as mx
@@ -279,3 +280,91 @@ def test_an_answer_through_the_model_as_the_release(tiny):
             assert answer.choice == want["choice"]
         if answer.type == "score":
             assert answer.score == pytest.approx(want["score"], abs=TOLERANCE)
+
+
+BF16_FILE = HERE / "h2o" / "reference-v2.0-bf16.json"
+
+
+def before_floor(question: dict) -> list[float]:
+    """The reference's probabilities before the yes/no floor.
+
+    The floor writes 0.801 over every less sure yes/no answer, so two answers
+    can be equal after it and apart before it. The head's features hold the
+    margin it read (``x16[1]``, at T = 1), and its z the exponent it applied.
+    """
+    answer = question["answer"]
+    if answer["type"] != "noul":
+        return option_values(answer)
+    top = (1 + question["head"]["x16"][1]) / 2
+    beta = math.exp(question["head"]["z"])
+    top, rest = top**beta, (1 - top) ** beta
+    top, rest = top / (top + rest), rest / (top + rest)
+    return [top, rest] if answer["noul"] >= 0.5 else [rest, top]
+
+
+def test_before_floor_undoes_only_the_floor():
+    """Where the floor did not act, the recovered answer is the served one."""
+    kept = 0
+    for result in json.loads(BF16_FILE.read_text())["results"].values():
+        for question in result["questions"].values():
+            answer = question["answer"]
+            if answer["type"] == "noul":
+                yes = before_floor(question)[0]
+                sure = max(yes, 1 - yes) >= META["noul_floor"]
+                kept += sure
+                want = yes if sure else (0.801 if yes >= 0.5 else 0.199)
+                assert answer["noul"] == pytest.approx(want, abs=1e-6)
+    assert kept > 50
+
+
+@pytest.mark.slow
+@pytest.mark.weights
+def test_bf16_answers_as_the_release():
+    """About 5 min on the M2 Ultra: the release folder in bf16 answers every
+    request of the bf16 reference (116, 293 questions, up to 16,025 tokens) as
+    the release's shim does in bf16 on MPS, yes/no answers compared before the
+    floor; the same questions are read again and calibrated.
+
+    Measured 2026-12-22 on the M2 Ultra: max 0.043 (image_tall_painting.outdoors,
+    an image question the floor hides), mean 0.0015, no question read again or
+    calibrated on one side only. Two changed top answers: a tie (margin 0.0002)
+    and image_kitchen_painting.quality ("Good" 0.395 and "Excellent" 0.392, the
+    release 0.376 and 0.421: a margin of 0.045), so a top answer counts as
+    decided over 0.05 here, as for pplx flash v1.2.
+    """
+    import os
+
+    from test_parity import MEAN_TOLERANCE
+
+    BF16_TOLERANCE = 0.05
+    MARGIN = 0.05
+
+    root = os.environ.get("MLX_DECISION_MODELS")
+    path = Path(root) / "h2o-lightning-4b-v2.0" if root else None
+    if path is None or not path.is_dir():
+        pytest.skip("no h2o-lightning-4b-v2.0 in MLX_DECISION_MODELS")
+    model = mlx_decision.load(path, noul_floor=0)
+    differences, worst, decided_flips = [], (0.0, None), []
+    for case_id, expected in json.loads(BF16_FILE.read_text())["results"].items():
+        trace = model.backend.trace(request(case_id))
+        assert trace.input_tokens == expected["input_tokens"], case_id
+        for question_id, question in expected["questions"].items():
+            where = f"{case_id}.{question_id}"
+            assert digest(trace.first[question_id].ids) == question["ids_sha256"], where
+            again = trace.reread.get(question_id) or trace.image_reread.get(question_id)
+            assert (again is not None) == ("reread" in question), where
+            if again is not None:
+                assert digest(again.ids) == question["reread"]["ids_sha256"], where
+            assert (question_id in trace.head) == ("head" in question), where
+            got = trace.answers[question_id].values()
+            want = before_floor(question)
+            pairs = list(zip(got, want, strict=True))
+            differences += [abs(a - b) for a, b in pairs]
+            worst = max(worst, (max(abs(a - b) for a, b in pairs), where))
+            first, second = sorted(want, reverse=True)[:2]
+            if first - second > MARGIN and got.index(max(got)) != want.index(first):
+                decided_flips.append(where)
+    mean = sum(differences) / len(differences)
+    assert worst[0] <= BF16_TOLERANCE, f"max |dp| {worst[0]:.4f} at {worst[1]}"
+    assert mean <= MEAN_TOLERANCE, f"mean |dp| {mean:.5f}"
+    assert not decided_flips
