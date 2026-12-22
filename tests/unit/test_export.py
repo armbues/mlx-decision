@@ -29,6 +29,7 @@ from tiny_models import (
     write_d3,
     write_glide,
     write_h2o,
+    write_nemotron,
     write_pplx,
 )
 
@@ -38,12 +39,13 @@ WRITERS = {
     "d3": write_d3,
     "glide": lambda folder: write_glide(folder, "0.8b"),
     "baselabs": lambda folder: write_baselabs(folder, shape="joey"),
+    "nemotron": write_nemotron,
     "h2o": lambda folder: write_h2o(folder, two_way=True),
     "d1lfm3": write_d1lfm3,
     "d1": write_d1,
 }
 # The families convert quantizes; the others are exported as stored.
-QUANTIZED = ("clef", "pplx", "d3", "glide", "baselabs", "h2o")
+QUANTIZED = ("clef", "pplx", "d3", "glide", "baselabs", "nemotron", "h2o")
 REQUESTS = [example.request for example in labelled(4)]
 
 
@@ -104,7 +106,9 @@ def test_a_plain_export_answers_as_the_fitted_model_without_its_base(family, tmp
 
 @pytest.mark.parametrize("family", QUANTIZED)
 def test_a_quantized_export_loads_and_serves(family, tmp_path):
-    _, fitted = lora_fit(tmp_path, family)
+    # Without the closing calibration: on easy labels its temperature is the
+    # smallest allowed, which multiplies the 8-bit rounding by 20.
+    _, fitted = lora_fit(tmp_path, family, calibration="none")
     expected = answers(mlx_decision.load(fitted))
     out = convert(fitted, tmp_path / "q8", bits=8)
     inner = json.loads((out / WEIGHTS / MARKER_FILE).read_text())

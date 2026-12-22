@@ -511,7 +511,7 @@ def test_the_kinds_of_fit_it_takes(folder):
     from mlx_decision.training import plan
 
     assert plan.resolve("nemotron", "auto") == ["readout", "calibrate"]
-    with pytest.raises(ValueError, match="they take auto, readout, calibrate"):
+    with pytest.raises(ValueError, match="they take auto, readout, lora, calibrate"):
         plan.resolve("nemotron", "finetune")
 
 

@@ -26,7 +26,7 @@ from ...types import Request
 from .. import letter
 from ..letter import Encoded, LetterBackend, Preset
 from ..letter_once import Split, StateOnceBackend
-from ..qwen import precision
+from ..qwen import load_fit_adapters, precision
 from ..stored_rows import HEAD, kept_rows, read_rows, single_token_ids, tensor_file
 from .config import (
     INPUT_TOKEN_LIMIT,
@@ -165,7 +165,10 @@ def capabilities(path: Path, options: dict) -> Capabilities:
 
 
 def load(
-    path: Path, max_input_tokens: int | None = None, reading: str | None = None
+    path: Path,
+    max_input_tokens: int | None = None,
+    reading: str | None = None,
+    fit_weights: Path | None = None,
 ) -> NemotronBackend:
     """Load Nemotron 3.5 Decision from a release folder or a converted copy.
 
@@ -174,7 +177,9 @@ def load(
     refused, never cut. ``reading`` is ``"accuracy"`` (the default: each
     question's prompt read whole, the state seeing the question) or
     ``"throughput"`` (the state read once per request, without seeing the
-    questions, and each question after it).
+    questions, and each question after it). ``fit_weights`` is a LoRA fit's
+    ``fit.safetensors``: its adapters are fused into the backbone (applied
+    unfused on a quantized copy).
     """
     letter._check_input_limit(PRESET, max_input_tokens)
     reading = reading_of(reading or DEFAULT_READING)
@@ -196,6 +201,8 @@ def load(
     if rows.shape[1] != backbone.language_model.args.hidden_size:
         raise ValueError(f"{path}: the LM head does not match the backbone's width")
     mx.eval(rows)
+    if fit_weights is not None:
+        load_fit_adapters(backbone, fit_weights)
     kind = ThroughputBackend if reading == "throughput" else NemotronBackend
     backend = kind(path.resolve().name, backbone, rows, tokenizer, codes, max_input_tokens, path)
     backend.precision = precision(path, backbone)

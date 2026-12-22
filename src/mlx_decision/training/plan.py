@@ -42,7 +42,17 @@ MAIN_KIND = {
 }
 # The families a ``lora`` fit adapts (offered beside their main kind, never
 # ``auto``'s pick: it takes minutes where the readout takes seconds).
-LORA_FAMILIES = ("clef", "pplx", "d3", "glide", "baselabs", "h2o", "d1lfm3", "d1")
+LORA_FAMILIES = (
+    "clef",
+    "pplx",
+    "d3",
+    "glide",
+    "baselabs",
+    "nemotron",
+    "h2o",
+    "d1lfm3",
+    "d1",
+)
 # The kinds that train in epochs, and their default number of epochs.
 EPOCHS = {"head": 3, "finetune": 3, "lora": 2}
 # What each kind does, as the summary before a fit and the menus say it.
@@ -185,7 +195,7 @@ CLEF_PROMPT_TOKENS = 130
 STATE_BYTES = 2
 
 
-# The lora fit (Clef, pplx, d3, GLiDE, Base Labs, H2O, d1 LFM3, d1): 24 bytes
+# The lora fit (every family of LORA_FAMILIES): 24 bytes
 # per trained parameter (float32 weights, gradients and their sum over a step,
 # two moments, the kept epoch's copy; Clef's head, which trains with the
 # adapters, the same); a checkpointed step's peak, LORA_STEP_BYTES plus
@@ -220,6 +230,7 @@ LORA_PROMPT_TOKENS = {
     "d3": 50,
     "glide": 30,
     "baselabs": 60,
+    "nemotron": 125,
     "h2o": 35,
 }
 
@@ -255,7 +266,7 @@ def lora_parameters(path: Path, rank: int = LORA_RANK) -> int:
 
 def delta_state_bytes(path: Path) -> int:
     """A token's gated delta state in float32 (Hv x Dv x Dk), for a model with
-    DeltaNet layers; 0 for one without (d1, d1 LFM3)."""
+    DeltaNet layers; 0 for one without (Nemotron, d1, d1 LFM3)."""
     config = json.loads((path / "config.json").read_text())
     text = config.get("text_config", config)
     heads = text.get("linear_num_value_heads")
@@ -268,7 +279,7 @@ def lora_image_tokens(family: str, path: Path, options: dict) -> Callable[[Any],
     """An image's tokens in a Clef, pplx, d3, Base Labs, H2O or d1 LFM3 prompt, from
     its header and the release's processor settings (``max_image_pixels`` as the loader
     takes it); ``IMAGE_TOKENS`` for one that does not open, and for a family
-    that takes no images (GLiDE, d1: the fit refuses them)."""
+    that takes no images (GLiDE, Nemotron, d1: the fit refuses them)."""
     from dataclasses import replace
 
     from ..backbones.qwen3_5.preprocess import ImageConfig, image_tokens

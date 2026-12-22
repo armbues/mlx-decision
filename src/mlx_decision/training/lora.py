@@ -1,6 +1,6 @@
 """The LoRA fit: low-rank adapters on the network of a family with a frozen network.
 
-For Clef, pplx, d3, GLiDE, Base Labs, H2O, d1 LFM3 and d1. The adapters
+For Clef, pplx, d3, GLiDE, Base Labs, Nemotron, H2O, d1 LFM3 and d1. The adapters
 (``adapters.LoRALinear``) go on the MLP projections of every decoder layer;
 with them train a copy of each fitted question's readout rows and one bias
 per option, starting from the release's rows (or a fitted base's readout),
@@ -126,9 +126,9 @@ def loss(backend, trainee: Trainee, batch: list[Item]) -> mx.array:
 
 
 def forget_prefixes(backend) -> None:
-    """Drop the prefixes a backend keeps between requests (Base Labs, H2O
-    one-way, d1): they are states of the network as it was before its adapters
-    changed."""
+    """Drop the prefixes a backend keeps between requests (Base Labs, Nemotron's
+    throughput reading, H2O one-way, d1): they are states of the network as it
+    was before its adapters changed."""
     kept = getattr(backend, "prefix_cache", None)
     if kept is not None:
         kept.clear()

@@ -1,5 +1,5 @@
-"""The ``lora`` kind end to end on the tiny Clef, pplx, d3, Base Labs, H2O, d1 LFM3
-and d1 models: fits on text and images, the fitted folder served as trained,
+"""The ``lora`` kind end to end on the tiny Clef, pplx, d3, Base Labs, Nemotron, H2O,
+d1 LFM3 and d1 models: fits on text and images, the fitted folder served as trained,
 soft labels, a cancelled run, a fitted base's readout (Clef: its head) as the
 start, and the refusals."""
 
@@ -24,6 +24,7 @@ from tiny_models import (
     write_d3,
     write_h2o,
     write_marker,
+    write_nemotron,
     write_pplx,
 )
 
@@ -38,12 +39,13 @@ WRITERS = {
     "baselabs-elephant": lambda folder: write_baselabs(folder, shape="elephant"),
     "baselabs-mammoth": lambda folder: write_baselabs(folder, shape="mammoth"),
     "baselabs-joey": lambda folder: write_baselabs(folder, shape="joey"),
+    "nemotron": write_nemotron,
     "h2o-v1.2.3": write_h2o,
     "h2o-v1.4": lambda folder: write_h2o(folder, two_way=True),
     "d1lfm3": write_d1lfm3,
     "d1": write_d1,
 }
-TEXT_ONLY = {"d1"}
+TEXT_ONLY = {"nemotron", "d1"}
 # Clef answers from its joint head, which trains in the readouts' place.
 HEADS = {"clef"}
 
@@ -305,15 +307,24 @@ def test_training_fit_says_which_method_ran(tmp_path):
     assert "method: lora, then calibrate (rank 4, learning rate 0.0001;" in result.stdout
     shown = CliRunner().invoke(app, ["training", "fit", "--help"], terminal_width=200).output
     help_text = " ".join(shown.replace("│", " ").split())
-    assert "lora (Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1:" in help_text
+    assert (
+        "lora (Clef, pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning, d1 LFM3, d1:" in help_text
+    )
     assert "--rank" in help_text and "four an epoch" in help_text
     assert "--learning-rate" in help_text
 
 
-@pytest.mark.parametrize("reading", ["two-way", "one-way"])
-def test_an_h2o_lora_fit_records_its_reading_and_is_served_in_it(reading, tmp_path):
-    base = write_h2o(tmp_path / "tiny-h2o", two_way=True)
-    other = "one-way" if reading == "two-way" else "two-way"
+@pytest.mark.parametrize(
+    ("layout", "reading", "other"),
+    [
+        ("h2o-v1.4", "two-way", "one-way"),
+        ("h2o-v1.4", "one-way", "two-way"),
+        ("nemotron", "accuracy", "throughput"),
+        ("nemotron", "throughput", "accuracy"),
+    ],
+)
+def test_a_lora_fit_records_its_reading_and_is_served_in_it(layout, reading, other, tmp_path):
+    base = WRITERS[layout](tmp_path / "tiny")
     data, validation = labelled(40), labelled(12)
     # On the CPU: the GPU's float32 matmuls round fused and unfused weights apart.
     with on_cpu():
@@ -360,6 +371,7 @@ def test_a_lora_fit_drops_the_prefixes_kept_from_before_it(tmp_path):
         ("clef", "clef", 16),
         ("pplx-joint-flash", "pplx", 16),
         ("baselabs-joey", "baselabs", 32),
+        ("nemotron", "nemotron", 32),
         ("h2o-v1.4", "h2o", 32),
         ("d1", "d1", 32),
     ],

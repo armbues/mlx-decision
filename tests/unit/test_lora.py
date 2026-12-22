@@ -1,8 +1,8 @@
 """The LoRA fit's training path on the tiny Clef (the joint head in the readout's
-place), pplx (v1.1's requests and the joint
-requests in both releases' shapes), d3, GLiDE (9B shape, with its midloop),
-Base Labs (its three shapes), H2O-Lightning (v1.2.3's shape, v1.4's in both
-readings), d1 LFM3 and d1 models:
+place), pplx (v1.1's requests and the joint requests in both releases'
+shapes), d3, GLiDE (9B shape, with its midloop), Base Labs (its three
+shapes), Nemotron (in both readings), H2O-Lightning (v1.2.3's shape, v1.4's
+in both readings), d1 LFM3 and d1 models:
 an all-zero adapter answers as the base does, and the gradients through the
 served passes (DeltaNet's chunked rule, checkpointing) match finite
 differences."""
@@ -29,6 +29,7 @@ from tiny_models import (
     write_d3,
     write_glide,
     write_h2o,
+    write_nemotron,
     write_pplx,
 )
 
@@ -45,6 +46,8 @@ WRITERS = {
     "baselabs-elephant": lambda folder: write_baselabs(folder, shape="elephant"),
     "baselabs-mammoth": lambda folder: write_baselabs(folder, shape="mammoth"),
     "baselabs-joey": lambda folder: write_baselabs(folder, shape="joey"),
+    "nemotron": write_nemotron,
+    "nemotron-throughput": write_nemotron,
     "h2o-v1.2.3": write_h2o,
     "h2o-two-way": lambda folder: write_h2o(folder, two_way=True),
     "h2o-one-way": lambda folder: write_h2o(folder, two_way=True),
@@ -52,11 +55,22 @@ WRITERS = {
     "d1": write_d1,
 }
 # The load options of a layout that is not its folder's default.
-OPTIONS = {"h2o-one-way": {"reading": "one-way"}}
+OPTIONS = {
+    "nemotron-throughput": {"reading": "throughput"},
+    "h2o-one-way": {"reading": "one-way"},
+}
 # Layouts whose serving continues each question from a prefix computed once
-# (Base Labs, H2O one-way): a training pass runs the prompt whole (Base Labs:
-# the prefix as its first block), the same states up to float32 rounding.
-CONTINUED = {"baselabs-elephant", "baselabs-mammoth", "baselabs-joey", "h2o-v1.2.3", "h2o-one-way"}
+# (Base Labs, Nemotron's throughput reading, H2O one-way): a training pass runs
+# the prompt whole (Base Labs and Nemotron: the prefix as its first block), the
+# same states up to float32 rounding.
+CONTINUED = {
+    "baselabs-elephant",
+    "baselabs-mammoth",
+    "baselabs-joey",
+    "nemotron-throughput",
+    "h2o-v1.2.3",
+    "h2o-one-way",
+}
 # Clef: the joint head reads the training pass's states in float32 the way
 # training batches them, not as serving does: the same answers up to float32
 # rounding (up to 6e-8 measured, on the CPU and on an M2 Ultra's GPU; exact on

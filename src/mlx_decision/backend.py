@@ -149,7 +149,7 @@ class TrainingPass:
 @runtime_checkable
 class Adaptable(Protocol):
     """A family whose network a LoRA fit adapts (Clef, pplx, d3, GLiDE, Base Labs,
-    H2O, d1 LFM3, d1).
+    Nemotron, H2O, d1 LFM3, d1).
 
     ``network()`` is the text model the adapters go into; ``adapter_targets()``
     the projections they wrap, as ``(prefix, module, names)`` with prefixes
