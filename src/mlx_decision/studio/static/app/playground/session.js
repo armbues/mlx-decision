@@ -77,8 +77,10 @@ export function loadedEntry(loaded, modified = null) {
   };
 }
 
+// Reads the drafts without subscribing: an effect that calls this would depend
+// on what it writes and run again without end ("Cycle detected").
 export function setEntry(name, value) {
-  const next = { ...drafts.value };
+  const next = { ...drafts.peek() };
   if (value === null) delete next[name];
   else next[name] = value;
   drafts.value = next;

@@ -138,12 +138,44 @@ def test_a_cancelled_run_is_stopped_and_lets_go_of_the_model(studio):  # noqa: F
     while studio.batches.summary(name)["answered"] < 2 and time.time() < deadline:
         time.sleep(0.01)
     studio.portal.call(lambda: studio.batches.running.task.cancel())
-    deadline = time.time() + 10
-    while studio.batches.running is not None and time.time() < deadline:
-        time.sleep(0.01)
-    info = studio.batches.summary(name)
+    info = wait(studio, name)
     assert info["state"] == "stopped" and info["answered"] < 200
     assert studio.app_state.gpu.pool.pinned_by("slow") is None
+
+
+def test_a_batch_that_no_longer_runs_has_its_final_state(studio, monkeypatch):  # noqa: F811
+    """A summary read off the loop while a batch ends: it is still the running
+    one until its last state is on disk, even when that write is slow."""
+    save = studio.batches._save
+
+    def slow_save(batch):
+        time.sleep(0.3)
+        save(batch)
+
+    name = studio.batches.prepare("tweets", "test", "fake").name
+    monkeypatch.setattr(studio.batches, "_save", slow_save)
+    start(studio, name)
+    deadline = time.time() + 10
+    while studio.batches.running is not None and time.time() < deadline:
+        time.sleep(0.005)
+    assert studio.batches.summary(name)["state"] == "done"
+
+
+def test_a_batch_whose_last_save_fails_still_lets_go(studio, monkeypatch):  # noqa: F811
+    save = studio.batches._save
+
+    def failing_save(batch):
+        if batch.info["state"] != "running":
+            raise OSError("disk full")
+        save(batch)
+
+    monkeypatch.setattr(studio.batches, "_save", failing_save)
+    start(studio, studio.batches.prepare("tweets", "test", "fake").name)
+    deadline = time.time() + 10
+    while studio.batches.running is not None and time.time() < deadline:
+        time.sleep(0.005)
+    assert studio.batches.running is None
+    assert studio.app_state.gpu.pool.pinned_by("fake") is None
 
 
 def test_stop_is_in_the_summary_until_the_row_ends(studio):  # noqa: F811

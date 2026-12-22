@@ -212,8 +212,9 @@ class Batches:
     def summary(self, name: str) -> dict[str, Any] | None:
         """``batch.json`` of ``name`` (the running batch's as it is now), None if
         there is none (blocks)."""
-        if self.running is not None and self.running.name == name:
-            return self.live(self.running)
+        running = self.running  # read once: a batch may end meanwhile (another thread)
+        if running is not None and running.name == name:
+            return self.live(running)
         return self._read_info(self.folder(name))
 
     def get(self, name: str) -> dict[str, Any]:
@@ -544,20 +545,22 @@ class Batches:
             logger.exception("batch %s failed", batch.name)
             state, message = "failed", f"the batch failed: {error}"
         finally:
-            # The pool and the running batch first: nothing below may skip them.
-            self.gpu.pool.unpin(info["model"])
-            self.running = None
-            if handle is not None:
-                with suppress(OSError):
-                    handle.close()
-            if info["answered"] >= info["total"] and state != "failed":
-                state, message = "done", None
-            info["state"], info["message"] = state, message
-            info["passes"][-1]["ended"] = now()
+            self.gpu.pool.unpin(info["model"])  # first: nothing below may skip it
             try:
+                if handle is not None:
+                    with suppress(OSError):
+                        handle.close()
+                if info["answered"] >= info["total"] and state != "failed":
+                    state, message = "done", None
+                info["state"], info["message"] = state, message
+                info["passes"][-1]["ended"] = now()
                 self._save(batch)  # small; on the loop, so a cancel cannot skip it
             except Exception:
                 logger.exception("saving batch %s failed", batch.name)
+            finally:
+                # Once the file has the last state: summaries are read in other
+                # threads, and from here on they read the file.
+                self.running = None
             self._changed(batch, False)
 
     def _rest(self, folder: Path) -> tuple[list[dict[str, Any]], set[int], int]:

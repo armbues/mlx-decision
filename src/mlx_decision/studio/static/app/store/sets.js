@@ -5,11 +5,13 @@ import { api } from "../api.js";
 export const sets = signal(null); // null until loaded
 
 export async function reloadSets() {
+  let list;
   try {
-    sets.value = (await api("/sets")).sets;
+    list = (await api("/sets")).sets;
   } catch {
-    // The status field reports a lost connection; keep what is shown.
+    return; // The status field reports a lost connection; keep what is shown.
   }
+  sets.value = list; // outside the try: an error of the page's own is not a lost connection
 }
 
 // Several workspace messages in a row reload the list once.

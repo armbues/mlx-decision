@@ -102,14 +102,17 @@ def test_a_model_without_images_answers_each_row_with_its_refusal(studio):
 
 
 def test_a_path_leaving_the_batch_folder_is_refused_for_its_row(studio):
-    name = batch(studio)
-    folder = studio.app_state.batches.folder(name)
+    # Made without starting it: the runner reads the rows once they are changed.
+    batches = studio.app_state.batches
+    folder = batches.prepare("pets", None, "eyes")
+    name = folder.name
     rows = [json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()]
     rows[0]["images"] = ["../../data/pets/images/0.png"]
     (folder / "rows.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    studio.portal.call(batches.start, name)
     info = wait(studio, name)
     assert (info["answered"], info["errors"]) == (6, 1)
-    first = studio.app_state.batches.results(name)[0]
+    first = batches.results(name)[0]
     assert "leaves the batch's folder" in first["error"]["message"]
 
 

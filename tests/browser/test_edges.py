@@ -92,6 +92,45 @@ def test_a_set_renamed_in_another_tab_moves_here_with_its_edits(studio, page):
     other.close()
 
 
+HOLD_STREAM = """
+// The stream's messages wait in window.held until window.release() is called.
+window.held = [];
+window.release = () => {
+  const held = window.held;
+  window.held = null;
+  held.forEach((deliver) => deliver());
+};
+const setter = Object.getOwnPropertyDescriptor(EventSource.prototype, "onmessage").set;
+Object.defineProperty(EventSource.prototype, "onmessage", {
+  set(handler) {
+    setter.call(this, (event) => {
+      if (window.held) window.held.push(() => handler(event));
+      else handler(event);
+    });
+  },
+});
+"""
+
+
+def test_a_rename_heard_after_the_list_without_the_old_name(studio, page):
+    """The page reads the sets again on focus, so the list can be there before the
+    stream's message of the rename: the edited set shows as deleted, then moves."""
+    page.add_init_script(HOLD_STREAM)
+    open_studio(page, studio, "playground/ticket-triage")
+    state = page.locator(".state-text")
+    state.fill("Edited here, not saved")
+    response = page.request.post(
+        f"{studio.base}/studio/api/sets/ticket-triage/rename", data={"name": "triage"}
+    )
+    assert response.ok, response.text()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".disk-banner")).to_contain_text("deleted")
+    page.evaluate("window.release()")
+    expect(page).to_have_url(re.compile(r"#/playground/triage$"))
+    expect(state).to_have_value("Edited here, not saved")
+    expect(page.locator(".disk-banner")).to_have_count(0)
+
+
 def test_a_dataset_deleted_while_its_questions_are_edited(studio, page):
     write_tweets(studio, questions=True)
     open_studio(page, studio, "playground/data:tweets")
