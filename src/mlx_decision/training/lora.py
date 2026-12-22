@@ -21,6 +21,7 @@ from ..adapters import adapt, adapter_tensors
 from ..backend import TrainingPass
 from ..models.readout import group_logits
 from .loss import Gold, decision_loss, gold_arrays
+from .schedule import learning_rates
 
 RANK = 8
 # Alpha over rank is the update's scale: alpha 16 at rank 8 is scale 2, and a
@@ -126,9 +127,9 @@ def loss(backend, trainee: Trainee, batch: list[Item]) -> mx.array:
 
 
 def forget_prefixes(backend) -> None:
-    """Drop the prefixes a backend keeps between requests (Base Labs, Nemotron's
-    throughput reading, H2O one-way, d1): they are states of the network as it
-    was before its adapters changed."""
+    """Drop the prefixes a backend keeps between requests (Base Labs, H2O
+    one-way, d1): they are states of the network as it was before its adapters
+    changed."""
     kept = getattr(backend, "prefix_cache", None)
     if kept is not None:
         kept.clear()
@@ -139,7 +140,6 @@ def forget_prefixes(backend) -> None:
 LEARNING_RATE = 1e-4
 EPOCHS = 2
 WEIGHT_DECAY = 0.01
-WARMUP = 0.05
 # Each step's gradients are clipped to this global norm, as the head fit's and
 # the fine-tune's are: a batch far off the others does not throw the run.
 CLIP_NORM = 1.0
@@ -210,22 +210,6 @@ def steps(items: list[Item], rng=None) -> list[list[list[Item]]]:
     if rng is not None:
         rng.shuffle(result)
     return result
-
-
-def learning_rates(rate: float, total: int):
-    """The learning rate at each of ``total`` steps: up to ``rate`` over the
-    first ``WARMUP`` share (the first step already above zero, so a run of one
-    step trains), then linear decay towards zero (the last step above it)."""
-    warmup = max(1, round(total * WARMUP))
-    rest = max(1, total - warmup)
-
-    def at(step):
-        step = mx.array(step, mx.float32)
-        rising = rate * (step + 1) / warmup
-        falling = rate * (total - step) / rest
-        return mx.where(step < warmup, rising, mx.minimum(falling, rate))
-
-    return at
 
 
 def check_steps(count: int) -> set[int]:

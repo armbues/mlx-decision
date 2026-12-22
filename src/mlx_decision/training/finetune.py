@@ -24,17 +24,16 @@ from typing import Any
 
 import mlx.core as mx
 import mlx.nn as nn
-import mlx.optimizers as optim
 from mlx.utils import tree_flatten, tree_unflatten
 
 from .checkpoint import checkpointed
 from .events import Cancelled
 from .loss import Gold, decision_loss, gold_arrays
+from .schedule import learning_rates
 
 LEARNING_RATE = 2e-5
 HEAD_LEARNING_RATE = 1e-4
 WEIGHT_DECAY = 0.01
-WARMUP = 0.05
 BATCH_TOKENS = 4096
 BATCH_ROWS = 32
 CLIP_NORM = 1.0
@@ -186,10 +185,7 @@ def train(
     plans = [batches(fit_items, rng) for _ in range(epochs)]
     total = sum(map(len, plans))
     rate = HEAD_LEARNING_RATE if head_only else LEARNING_RATE
-    warmup = max(1, round(total * WARMUP))
-    rise = optim.linear_schedule(0.0, rate, warmup)
-    decay = optim.linear_schedule(rate, 0.0, max(1, total - warmup))
-    schedule = optim.join_schedules([rise, decay], [warmup])
+    schedule = learning_rates(rate, total)
 
     trained_part.set_dtype(TRAIN_DTYPE)
     if head_only:

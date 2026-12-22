@@ -29,10 +29,10 @@ from mlx.utils import tree_flatten, tree_map, tree_unflatten
 from .events import Cancelled
 from .finetune import Trained
 from .loss import Gold, decision_loss, gold_arrays
+from .schedule import learning_rates
 
 LEARNING_RATE = 5e-5
 WEIGHT_DECAY = 0.01
-WARMUP = 0.05
 BATCH_REQUESTS = 16
 CLIP_NORM = 1.0
 SHARD_REQUESTS = 256
@@ -157,11 +157,8 @@ def train(
         rng.shuffle(order)
         plans.append([order[i : i + BATCH_REQUESTS] for i in range(0, len(order), BATCH_REQUESTS)])
     total = sum(map(len, plans))
-    warmup = max(1, round(total * WARMUP))
-    rise = optim.linear_schedule(0.0, LEARNING_RATE, warmup)
-    decay = optim.linear_schedule(LEARNING_RATE, 0.0, max(1, total - warmup))
     optimizer = optim.AdamW(
-        learning_rate=optim.join_schedules([rise, decay], [warmup]), weight_decay=WEIGHT_DECAY
+        learning_rate=learning_rates(LEARNING_RATE, total), weight_decay=WEIGHT_DECAY
     )
     head.set_dtype(mx.float32)
     try:

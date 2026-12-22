@@ -245,16 +245,31 @@ def test_a_head_fits_soft_labels(tmp_path, monkeypatch):
     assert result.kinds == ["head", "calibrate"]
 
 
-def test_a_fine_tune_fits_soft_labels(tmp_path):
+def test_a_fine_tune_fits_soft_labels(tmp_path, monkeypatch):
+    from mlx.utils import tree_flatten
     from test_finetune import labelled
 
+    import mlx_decision
+    from mlx_decision.training import finetune
     from tiny_models import write_marker
 
     base = write_marker(tmp_path / "tiny-laya", "laya")
-    # The tiny fine-tune's stored weights do not move in one epoch: the biases
-    # of the closing calibration are what differ.
-    result = fits_both_ways(tmp_path, base, labelled(30), epochs=1, calibration="full")
-    assert result.kinds == ["finetune", "calibrate"]
+    # One epoch of one step, at a rate that moves the tiny model's weights. No
+    # calibration, so the weights themselves are what differs.
+    monkeypatch.setattr(finetune, "LEARNING_RATE", 1e-3)
+    result = fits_both_ways(tmp_path, base, labelled(30), epochs=1, calibration="none")
+    assert result.kinds == ["finetune"]
+    before = dict(tree_flatten(mlx_decision.load(base).backend.trainable().parameters()))
+    hard, soft = (mx.load(str(tmp_path / kind / FIT_FILE)) for kind in ("hard", "soft"))
+    assert hard.keys() == soft.keys() and hard.keys() <= before.keys()
+
+    def moved(a, b):
+        return [n for n in hard if not mx.array_equal(a[n].astype(b[n].dtype), b[n]).item()]
+
+    for name in ("head.scorer_out.weight", "encoder"):
+        assert any(n.startswith(name) for n in moved(before, hard))
+        assert any(n.startswith(name) for n in moved(before, soft))
+        assert any(n.startswith(name) for n in moved(hard, soft))
 
 
 def test_training_eval_scores_against_soft_labels(tmp_path):

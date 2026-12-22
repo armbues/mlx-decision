@@ -191,6 +191,22 @@ def test_clef_fits_its_head_end_to_end(tmp_path, base, quick):
     store.remove()
 
 
+def test_a_head_fit_of_one_step_trains(tmp_path, base):
+    """The first step's learning rate is above zero."""
+    result = fit(base, labelled(30), output=tmp_path / "fitted", epochs=1, calibration="none")
+    assert result.kinds == ["head"] and result.report["data"]["fit"] <= head_fit.BATCH_REQUESTS
+    before = dict(tree_flatten(load(base).head.parameters()))
+    after = {
+        name.removeprefix("head."): value
+        for name, value in mx.load(str(tmp_path / "fitted" / FIT_FILE)).items()
+    }
+    assert after.keys() <= before.keys()
+    assert any(
+        not mx.array_equal(value, before[name].astype(value.dtype)).item()
+        for name, value in after.items()
+    )
+
+
 def test_a_head_fit_cancelled_while_training_leaves_nothing(tmp_path, base, quick):
     stop = threading.Event()
 

@@ -134,6 +134,20 @@ def test_the_optimizer_matches_mlx_adamw_with_clipping():
         assert mx.allclose(ours.master[key], params[key], atol=1e-6).item(), key
 
 
+@pytest.mark.parametrize("total", [1, 2, 20, 200])
+def test_every_step_has_a_learning_rate_above_zero(total):
+    """Up to the peak over the first twentieth of the run, then down."""
+    from mlx_decision.training.schedule import learning_rates
+
+    at = learning_rates(1e-3, total)
+    rates = [at(step).item() for step in range(total)]
+    assert all(0 < rate <= 1e-3 * 1.0001 for rate in rates)
+    warmup = max(1, round(total / 20))
+    assert rates[warmup - 1] == pytest.approx(1e-3)
+    assert rates[:warmup] == sorted(rates[:warmup])
+    assert rates[warmup:] == sorted(rates[warmup:], reverse=True)
+
+
 def test_checkpointing_gives_the_same_gradients_and_is_undone(base):
     model = mlx_decision.load(base, dtype="float32")
     parts = model.backend.trainable()
