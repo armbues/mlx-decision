@@ -509,6 +509,13 @@ function Centre() {
 }
 
 const yesNo = (value) => (value ? "Yes" : "No");
+// The readings of the families with a choice (`--reading`): the word and what it does.
+const READINGS = {
+  accuracy: ["Accuracy", "The state is read again with each question."],
+  throughput: ["Throughput", "The state is read once for all questions."],
+  "two-way": ["Two-way", "Each question's whole prompt is read both ways."],
+  "one-way": ["One-way", "The state is read once for all questions."],
+};
 
 function Kv({ label, children }) {
   return html`<div class="kv"><dt>${label}</dt><dd>${children}</dd></div>`;
@@ -571,6 +578,7 @@ function Details() {
           ${caps.max_input_tokens &&
           html`<small>${caps.truncates_input ? "Longer states are cut to fit." : "Longer states are refused."}</small>`}
         <//>
+        ${caps.reading && html`<${Kv} label="Reading">${READINGS[caps.reading]?.[0] ?? caps.reading}<small>${READINGS[caps.reading]?.[1]}</small><//>`}
         <${Kv} label="Images">${yesNo(caps.supports_images)}<//>
         <${Kv} label="Questions">${caps.question_types.join(", ")}<//>
         <${Kv} label="Options">${caps.max_choice_options ? `Up to ${caps.max_choice_options} per choice` : "No limit"}${

@@ -10,7 +10,7 @@ import pytest
 
 import mlx_decision
 from mlx_decision.errors import DecisionError
-from mlx_decision.models.d3 import prefix_bidir
+from mlx_decision.models import letter_once
 from mlx_decision.models.d3.prefix_bidir import PrefixBidirBackend, state_end, state_tokens
 from mlx_decision.models.letter import LetterBackend
 from mlx_decision.registry import detect_family
@@ -80,9 +80,9 @@ def test_pplx_does_not_take_the_mode(tmp_path):
 
 def test_the_state_runs_once_per_request(model, monkeypatch):
     calls = []
-    original = prefix_bidir.state_cache
+    original = letter_once.state_cache
     monkeypatch.setattr(
-        prefix_bidir, "state_cache", lambda *a, **k: calls.append(1) or original(*a, **k)
+        letter_once, "state_cache", lambda *a, **k: calls.append(1) or original(*a, **k)
     )
     result = model.decide("please refund", QUESTIONS)
     assert len(calls) == 1
@@ -107,7 +107,7 @@ def test_questions_do_not_see_each_other(model):
 def test_batches_do_not_change_the_answers(model, monkeypatch):
     with mx.stream(mx.cpu):
         together = model.decide("please refund", QUESTIONS)
-        monkeypatch.setattr(prefix_bidir, "BATCH_TOKENS", 1)  # one block per batch
+        monkeypatch.setattr(letter_once, "BATCH_TOKENS", 1)  # one block per batch
         one_by_one = model.decide("please refund", QUESTIONS)
     for question_id, answer in together.answers.items():
         other = one_by_one.answers[question_id]
@@ -136,7 +136,7 @@ def test_a_question_over_the_limit_is_refused_before_any_pass(folder, model, mon
     split = model.backend.encode(parse_request({"state": "please", "questions": short}))
     limit = split.input_tokens + 5
     limited = mlx_decision.load(folder, max_input_tokens=limit)
-    monkeypatch.setattr(prefix_bidir, "state_cache", lambda *_: pytest.fail("ran a pass"))
+    monkeypatch.setattr(letter_once, "state_cache", lambda *_: pytest.fail("ran a pass"))
     questions = {**short, "long": {**QUESTIONS["refund"], "instructions": "refund " * 60}}
     with pytest.raises(DecisionError, match=f"the limit is {limit} and input is not cut") as error:
         limited.decide("please", questions)

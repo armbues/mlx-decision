@@ -29,6 +29,9 @@ class Capabilities:
     # Tokens of state a prompt shows at most, when less than the input limit
     # (longer states are cut).
     max_state_tokens: int | None = None
+    # How the model reads a prompt, for a family with a choice (the loader's
+    # ``reading``); None elsewhere.
+    reading: str | None = None
 
 
 @dataclass

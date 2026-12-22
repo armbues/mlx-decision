@@ -41,7 +41,8 @@ class DecisionModel:
             "name": self.name,
             "family": getattr(self.backend, "family", None),
             "precision": getattr(self.backend, "precision", None),
-            # H2O-Lightning from v1.4: "two-way" or "one-way"; None elsewhere.
+            # Nemotron: "accuracy" or "throughput"; H2O-Lightning: "two-way" or
+            # "one-way"; None elsewhere.
             "reading": getattr(self.backend, "reading", None),
             "max_input_tokens": caps.max_input_tokens,
             "truncates_input": caps.truncates_input,
@@ -286,7 +287,12 @@ def load(model: str | Path, *, check_memory: bool = True, **options) -> Decision
     request's state once and each question after it. For Base Labs:
     ``max_input_tokens`` (default 16,384 per question, at most 262,144;
     longer input is refused), ``vision`` as for Clef and ``max_image_pixels``
-    (default and maximum the releases' 16,777,216). For H2O-Lightning:
+    (default and maximum the releases' 16,777,216). For Nemotron:
+    ``max_input_tokens`` (default 32,768 per question with its state, at most
+    131,072; longer input is refused) and ``reading`` (``"accuracy"``, the
+    default, the state read again with each question; or ``"throughput"``,
+    the state read once per request, faster for many questions about one
+    long state). For H2O-Lightning:
     ``max_input_tokens`` (default and maximum 40,960 per question; from
     v1.4 a state too long for a question's prompt is cut to the parts most
     relevant to it, v1.2.3 cuts states over 32,000 tokens) and

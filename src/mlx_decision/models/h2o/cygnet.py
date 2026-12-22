@@ -650,7 +650,7 @@ class CygnetBackend:
         from .model import reading_of
 
         if reading is None:
-            reading = "two-way" if config.two_way else "one-way"
+            reading = default_reading(config)
         self.reading = reading_of(reading)
         self.name = name
         self.backbone = backbone
@@ -670,7 +670,7 @@ class CygnetBackend:
         self.vision = None
         self._rows = None
         self._rows_layer = None
-        self.capabilities = _capabilities(config, max_input_tokens, path)
+        self.capabilities = _capabilities(config, max_input_tokens, path, self.reading)
 
     # ---------------------------------------------------------------- model
 
@@ -1006,7 +1006,13 @@ class CygnetBackend:
         )
 
 
-def _capabilities(config: CygnetConfig, max_input_tokens: int, path: Path | None) -> Capabilities:
+def default_reading(config: CygnetConfig) -> str:
+    return "two-way" if config.two_way else "one-way"
+
+
+def _capabilities(
+    config: CygnetConfig, max_input_tokens: int, path: Path | None, reading: str
+) -> Capabilities:
     images = config.image is not None and path is not None and has_vision_weights(path)
     return Capabilities(
         max_input_tokens=max_input_tokens,
@@ -1019,6 +1025,7 @@ def _capabilities(config: CygnetConfig, max_input_tokens: int, path: Path | None
         if images
         else None,
         max_images=config.image.max_images if images else None,
+        reading=reading,
     )
 
 
@@ -1043,9 +1050,12 @@ def check_options(config: CygnetConfig, reading: str | None, idk_below: float | 
 
 
 def capabilities(path: Path, options: dict) -> Capabilities:
+    from .model import reading_of
+
     config = CygnetConfig.read(path)
     check_options(config, options.get("reading"), options.get("idk_below"))
-    result = _capabilities(config, input_limit(options.get("max_input_tokens")), path)
+    reading = reading_of(options.get("reading") or default_reading(config))
+    result = _capabilities(config, input_limit(options.get("max_input_tokens")), path, reading)
     if options.get("vision") and not result.supports_images:
         raise ValueError(f"{path} has no vision weights or image settings")
     return result

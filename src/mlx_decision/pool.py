@@ -103,6 +103,12 @@ def discover(
     taken = {key for family in used for key in accepted_options(family, options)}
     if "idk_below" in taken and not any(_takes_idk(path) for _, path, _, _ in found):
         taken.discard("idk_below")
+    reading = options.get("reading")
+    if "reading" in taken and not any(_takes_reading(family, reading) for family in used):
+        if strict_options:
+            listed = ", ".join(family.name for family in used)
+            raise ValueError(f"{listed} models do not take reading {reading!r}")
+        taken.discard("reading")
     unused = [key for key in options if key not in taken]
     if unused and strict_options:
         listed = ", ".join(family.name for family in used)
@@ -112,13 +118,23 @@ def discover(
         family_options = accepted_options(family, options)
         if "idk_below" in family_options and not _takes_idk(path):
             del family_options["idk_below"]  # H2O-Lightning v2.0's rule only
-        if fit is not None:  # an H2O fit is served in the reading it was made in
+        if "reading" in family_options and not _takes_reading(family, reading):
+            del family_options["reading"]  # another family's
+        if fit is not None:  # served in the reading it was made in
             family_options = fitted.base_options(fit, family_options)
         base = None
         if fit is not None and fit.shares_base:
             base = ModelSpec(fit.base_name, fit.base, family, family_options)
         specs.append(ModelSpec(name, path, family, family_options, fit, base))
     return specs
+
+
+def _takes_reading(family: Family, reading: str | None) -> bool:
+    """Whether ``reading`` is one of the family's: H2O-Lightning and Nemotron
+    each have their own two."""
+    if reading is None:
+        return True
+    return str(reading).strip().lower().replace("_", "-") in family.readings
 
 
 def _takes_idk(path: Path) -> bool:

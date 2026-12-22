@@ -264,3 +264,134 @@ def test_256_options_and_levels(model):
     assert list(ask(model, choice).answers["q"].probabilities) == names
     score = {"type": "score", "instructions": "x", "criteria": ["l"] * 256}
     assert len(ask(model, score).answers["q"].probabilities) == 256
+
+
+@pytest.fixture(scope="module")
+def throughput(folder):
+    return mlx_decision.load(folder, reading="throughput")
+
+
+def values(result):
+    return {
+        name: [answer.noul] if answer.type == "noul" else list(answer.probabilities.values())
+        for name, answer in result.answers.items()
+    }
+
+
+def test_the_reading_is_accuracy_unless_asked(folder, model, throughput):
+    assert model.info()["reading"] == static_capabilities(folder).reading == "accuracy"
+    assert throughput.info()["reading"] == "throughput"
+    assert static_capabilities(folder, reading="throughput").reading == "throughput"
+    # The release's names of the layouts.
+    for name in ("state_sees_no_questions", "Throughput"):
+        assert mlx_decision.load(folder, reading=name).info()["reading"] == "throughput"
+    with pytest.raises(ValueError, match="'accuracy' or 'throughput', not 'two-way'"):
+        mlx_decision.load(folder, reading="two-way")
+
+
+def test_throughput_reads_the_state_once(model, throughput):
+    request = {"state": "please refund me", "questions": QUESTIONS}
+    backend = throughput.backend
+    split = backend.encode(parse_request(request))
+    sequences = model.backend.encode(parse_request(request))
+    assert [split.state + block.input_ids for block in split.blocks] == [
+        sequence.input_ids for sequence in sequences
+    ]
+    result = throughput.decide_request(request)
+    saved = (len(QUESTIONS) - 1) * len(split.state)
+    assert result.usage.input_tokens == model.decide_request(request).usage.input_tokens - saved
+    # The layouts are different reads: the state sees the question in one only.
+    assert values(result) != values(model.decide_request(request))
+
+
+def test_a_question_alone_is_answered_as_among_others(throughput, monkeypatch):
+    from mlx_decision.models import letter_once
+
+    with mx.stream(mx.cpu):
+        together = values(throughput.decide("please refund me", QUESTIONS))
+        for name, question in QUESTIONS.items():
+            alone = values(throughput.decide("please refund me", {name: question}))
+            assert alone[name] == pytest.approx(together[name], abs=1e-5)
+        monkeypatch.setattr(letter_once, "BATCH_TOKENS", 1)  # one question per batch
+        one_by_one = values(throughput.decide("please refund me", QUESTIONS))
+    for name, expected in together.items():
+        assert one_by_one[name] == pytest.approx(expected, abs=1e-5)
+
+
+def test_throughput_takes_more_than_the_releases_1024_options(throughput):
+    """No question sees another, so requests are never refused for their sum."""
+    criteria = {f"option{i}": None for i in range(256)}
+    questions = {f"q{i}": {"type": "choice", "criteria": criteria} for i in range(5)}
+    assert len(throughput.decide("s", questions).answers) == 5
+
+
+def test_throughput_limits_each_question_with_its_state(folder):
+    request = {"state": "please refund me", "questions": QUESTIONS}
+    split = mlx_decision.load(folder, reading="throughput").backend.encode(parse_request(request))
+    longest = max(split.blocks, key=lambda block: len(block.input_ids))
+    limit = len(split.state) + len(longest.input_ids)
+    fits = mlx_decision.load(folder, reading="throughput", max_input_tokens=limit)
+    assert fits.decide_request(request).usage.input_tokens > limit
+    under = mlx_decision.load(folder, reading="throughput", max_input_tokens=limit - 1)
+    with pytest.raises(DecisionError, match=f"needs {limit} tokens") as error:
+        under.decide_request(request)
+    assert error.value.param == f"questions.{longest.question_id}"
+
+
+def test_a_pool_gives_each_family_its_own_readings(folder, tmp_path):
+    from mlx_decision.pool import discover
+    from tiny_models import write_h2o, write_marker
+
+    h2o = write_h2o(tmp_path / "h2o")
+    laya = write_marker(tmp_path / "laya", "laya")
+    specs = discover([folder, h2o, laya], {"reading": "throughput"})
+    assert [spec.options for spec in specs] == [{"reading": "throughput"}, {}, {}]
+    specs = discover([folder, h2o, laya], {"reading": "one-way"})
+    assert [spec.options for spec in specs] == [{}, {"reading": "one-way"}, {}]
+    with pytest.raises(ValueError, match="h2o, laya models do not take reading 'throughput'"):
+        discover([h2o, laya], {"reading": "throughput"})
+    assert discover([h2o], {"reading": "throughput"}, strict_options=False)[0].options == {}
+
+
+def test_a_fit_is_served_in_the_reading_it_was_made_in(folder, tmp_path):
+    from mlx_decision import fitted
+    from mlx_decision.fitted import Calibration, Fit, FitQuestion, base_reference, fingerprint
+
+    question = parse_request({"state": "x", "questions": {"refund": QUESTIONS["refund"]}})
+    fit = Fit(
+        ["calibrate"],
+        [FitQuestion.of("refund", question.questions["refund"])],
+        {0: Calibration(1.0, [0.0, 0.0])},
+        meta={"reading": "throughput"},
+    )
+    path = fitted.write(
+        tmp_path / "fit",
+        family="nemotron",
+        base=base_reference(folder, folder),
+        base_fingerprint=fingerprint(folder),
+        fit=fit,
+    )
+    assert mlx_decision.load(path).info()["reading"] == "throughput"
+    assert static_capabilities(path).reading == "throughput"
+    with pytest.raises(ValueError, match="was fitted on throughput reading"):
+        mlx_decision.load(path, reading="accuracy")
+
+
+def test_the_reading_flag(folder):
+    from typer.testing import CliRunner
+
+    from mlx_decision.cli import app
+
+    def run(*arguments):
+        args = ["run", "-m", str(folder), "-s", "please refund me", "--json"]
+        args += ["--noul", "a=Refund?", "--choice", "team=billing,tech", *arguments]
+        return CliRunner().invoke(app, args)
+
+    def tokens(*arguments):
+        result = run(*arguments)
+        assert result.exit_code == 0, result.output
+        return json.loads(result.stdout)["usage"]["input_tokens"]
+
+    assert tokens("--reading", "throughput") < tokens() == tokens("--reading", "accuracy")
+    refused = run("--reading", "two-way")
+    assert refused.exit_code == 1 and "'accuracy' or 'throughput'" in refused.stderr

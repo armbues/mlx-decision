@@ -45,6 +45,7 @@ def _models(root: Path) -> dict[str, Path]:
     models["baselabs-8bit"] = convert(models["baselabs"], root / "baselabs-8bit", bits=8)
     models["laya-fit"] = write_fitted(root / "laya-fit", models["laya"])
     models["h2o-fit"] = write_fitted(root / "h2o-fit", models["h2o"])
+    models["nemotron-fit"] = write_fitted(root / "nemotron-fit", models["nemotron"])
     models["baselabs-fit"] = write_fitted(root / "baselabs-fit", models["baselabs"])
     return models
 
@@ -73,6 +74,9 @@ CASES = [
     ("baselabs-8bit", {}),
     ("nemotron", {}),
     ("nemotron", {"max_input_tokens": 100_000}),
+    ("nemotron", {"reading": "throughput"}),
+    ("nemotron-fit", {}),
+    ("nemotron-fit", {"max_input_tokens": 1000}),
     ("h2o", {}),
     ("h2o", {"max_input_tokens": 1000, "noul_floor": 0, "prefix_cache_gb": 0}),
     ("d1lfm3", {}),
@@ -150,6 +154,8 @@ REFUSED = [
     ("d3", {"max_input_tokens": 0}),
     ("baselabs", {"max_input_tokens": 262145}),
     ("h2o", {"max_input_tokens": 50000}),
+    ("h2o", {"reading": "throughput"}),
+    ("nemotron", {"reading": "two-way"}),
     ("d1lfm3", {"max_input_tokens": 128_001}),
     ("d1lfm3", {"max_image_pixels": 1000}),
     ("d1", {"max_input_tokens": 40000}),

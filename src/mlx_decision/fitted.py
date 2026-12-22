@@ -24,7 +24,7 @@ import logging
 import math
 import shutil
 import struct
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -453,7 +453,8 @@ def weight_files(path: Path, options: dict) -> list[tuple[Path, str | None]]:
 
 def capabilities(path: Path, options: dict) -> Capabilities:
     """A fitted model's capabilities: its base's with ``options``, from the base's files."""
-    return static_capabilities(open_folder(path).base, **options)
+    folder = open_folder(path)
+    return static_capabilities(folder.base, **base_options(folder, options))
 
 
 @dataclass(frozen=True)
@@ -504,12 +505,26 @@ def model_family(path: Path) -> Family:
 
 
 def fit_reading(folder: FittedFolder) -> str | None:
-    """The reading an H2O-Lightning fit was made in: its features are that
-    mode's, so it is served in it. Fits that do not record one were made
-    one-way (the only mode before v1.4's two-way). None for other families."""
-    if folder.family.name != "h2o":
+    """The reading a fit was made in, for a family with a choice of them: its
+    features are that mode's, so it is served in it. H2O-Lightning fits that
+    do not record one were made one-way (the only mode before v1.4's
+    two-way). None for other families."""
+    if not folder.family.readings:
         return None
-    return (folder.marker.get("fit") or {}).get("reading", "one-way")
+    unrecorded = "one-way" if folder.family.name == "h2o" else "accuracy"
+    return (folder.marker.get("fit") or {}).get("reading", unrecorded)
+
+
+def _readings(folder: FittedFolder) -> tuple[Callable[[str], str], str]:
+    """The base family's ``reading_of`` (a reading by any of its names) and the
+    reading the base takes by itself."""
+    if folder.family.name == "nemotron":
+        from .models.nemotron.model import DEFAULT_READING, reading_of
+
+        return reading_of, DEFAULT_READING
+    from .models.h2o.model import ServeConfig, default_reading, reading_of
+
+    return reading_of, default_reading(ServeConfig.read(folder.base))
 
 
 def base_options(folder: FittedFolder, options: Mapping[str, Any]) -> dict[str, Any]:
@@ -519,8 +534,7 @@ def base_options(folder: FittedFolder, options: Mapping[str, Any]) -> dict[str, 
     expected = fit_reading(folder)
     if expected is None:
         return dict(options)
-    from .models.h2o.model import ServeConfig, reading_of
-
+    reading_of, default = _readings(folder)
     if options.get("reading") is not None:
         if reading_of(options["reading"]) != expected:
             raise ValueError(
@@ -528,8 +542,6 @@ def base_options(folder: FittedFolder, options: Mapping[str, Any]) -> dict[str, 
                 f"(leave reading out or pass {expected!r})"
             )
         return dict(options)
-    two_way = ServeConfig.read(folder.base).two_way
-    default = two_way.default if two_way else "one-way"
     return dict(options) if default == expected else {**options, "reading": expected}
 
 

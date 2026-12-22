@@ -38,6 +38,7 @@ READ = [case_id for case_id, result in REFERENCE.items() if "refused" not in res
 ANSWERED = [case_id for case_id in READ if "answers" in REFERENCE[case_id]]
 # 23,505 tokens: past the 16,384 positions where the queries' scale starts to grow.
 LONG = "ledger_18k_truncated"
+READINGS = ("accuracy", "throughput")
 TOLERANCE = 1e-4
 
 
@@ -66,11 +67,14 @@ def release() -> Path:
 @pytest.fixture(scope="module")
 def models(release, tmp_path_factory):
     folder = tmp_path_factory.mktemp("nemotron")
-    return {
-        shape: mlx_decision.load(
-            write_nemotron(folder / shape, release, FIXTURE["meta"]["seed"], shape)
-        )
+    written = {
+        shape: write_nemotron(folder / shape, release, FIXTURE["meta"]["seed"], shape)
         for shape in NEMOTRON_SHAPES
+    }
+    return {
+        (shape, reading): mlx_decision.load(path, reading=reading)
+        for shape, path in written.items()
+        for reading in READINGS
     }
 
 
@@ -79,7 +83,7 @@ def limited(models, monkeypatch):
     """The ``release`` model at a request's input limit."""
 
     def at(limit: int):
-        model = models["release"]
+        model = models["release", "accuracy"]
         caps = replace(model.backend.capabilities, max_input_tokens=limit)
         monkeypatch.setattr(model.backend, "capabilities", caps)
         return model
@@ -112,6 +116,15 @@ def softmax(logits: list[float]) -> list[float]:
 def test_the_fixture_covers_every_request():
     assert set(REFERENCE) == set(REQUESTS)
     assert len(READ) == 109 and len(ANSWERED) == 96 and LONG in ANSWERED
+
+
+def test_the_layouts_are_the_releases_names():
+    from mlx_decision.models.nemotron.model import reading_of
+
+    layouts = FIXTURE["meta"]["layouts"]
+    assert {reading: reading_of(name) for reading, name in layouts.items()} == {
+        reading: reading for reading in READINGS
+    }
 
 
 def test_the_release_is_the_one_the_registry_pins():
@@ -161,22 +174,25 @@ def test_what_the_release_refuses_is_refused(limited, case_id):
 
 
 @pytest.mark.parametrize(
-    ("shape", "case_id"),
+    ("shape", "reading", "case_id"),
     [
-        (shape, case_id)
+        (shape, reading, case_id)
         for shape in NEMOTRON_SHAPES
+        for reading in READINGS
         for case_id in ANSWERED
         # The long one in the release's shape only (15 s).
         if not unasked(case_id) and (shape, case_id) != ("early", LONG)
     ],
 )
-def test_tiny_models_answer_as_the_release(models, shape, case_id):
-    """The whole path in the accuracy layout: prompt, tokenizer, pass, readout."""
+def test_tiny_models_answer_as_the_release(models, shape, reading, case_id):
+    """The whole path in both layouts: prompt, tokenizer, pass, readout. The
+    release packs a throughput request into one sequence, or over a limit
+    into one per question."""
     expected = REFERENCE[case_id]
     with mx.stream(mx.cpu):
-        result = models[shape].decide_request(request(case_id))
-    assert result.usage.input_tokens == expected["input_tokens"]["accuracy"]
-    logits = expected["answers"][shape]["accuracy"]
+        result = models[shape, reading].decide_request(request(case_id))
+    assert result.usage.input_tokens == expected["input_tokens"][reading]
+    logits = expected["answers"][shape][reading]
     assert list(result.answers) == list(logits)
     for question_id, answer in result.answers.items():
         reference = softmax(logits[question_id])

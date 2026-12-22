@@ -78,6 +78,7 @@ def capabilities_info(capabilities: Capabilities) -> dict[str, Any]:
         "max_score_levels": capabilities.max_score_levels,
         "question_tokens": capabilities.question_tokens,
         "requires_instructions": capabilities.requires_instructions,
+        "reading": capabilities.reading,
         "supports_images": capabilities.supports_images,
         "max_image_pixels": capabilities.max_image_pixels,
         "max_images": capabilities.max_images,

@@ -224,9 +224,7 @@ class H2OBackend:
         ``reading`` is ``"two-way"`` or ``"one-way"``; by default the serve
         config's (two-way for a release with a ``two_way`` block, else
         one-way, the only mode such a release has)."""
-        if reading is None:
-            reading = config.two_way.default if config.two_way else "one-way"
-        reading = reading_of(reading)
+        reading = reading_of(reading or default_reading(config))
         if reading == "two-way" and config.two_way is None:
             raise ValueError(
                 "this release reads one-way only (its serve_config.json has no two_way block)"
@@ -256,7 +254,7 @@ class H2OBackend:
         )
         if backbone is not None:
             self.label_rows()
-        self.capabilities = _capabilities(config, max_input_tokens, path)
+        self.capabilities = _capabilities(config, max_input_tokens, path, reading)
 
     def load_vision(self):
         """The vision tower, loaded on first use (it stays in its stored precision)."""
@@ -672,7 +670,9 @@ def weight_files(path: Path, options: dict) -> list[tuple[Path, None]]:
     return [(file, None) for file in sorted(path.glob("model*.safetensors"))]
 
 
-def _capabilities(config: ServeConfig, max_input_tokens: int, path: Path | None) -> Capabilities:
+def _capabilities(
+    config: ServeConfig, max_input_tokens: int, path: Path | None, reading: str
+) -> Capabilities:
     """Images need vision weights in ``path`` and the serve config's image block."""
     images = config.image is not None and path is not None and has_vision_weights(path)
     return Capabilities(
@@ -687,6 +687,7 @@ def _capabilities(config: ServeConfig, max_input_tokens: int, path: Path | None)
         if images
         else None,
         max_images=config.image.max_images if images else None,
+        reading=reading,
     )
 
 
@@ -709,6 +710,11 @@ def _check_reading(config: ServeConfig, reading: str | None) -> None:
         raise ValueError(
             "this release reads one-way only (its serve_config.json has no two_way block)"
         )
+
+
+def default_reading(config: ServeConfig) -> str:
+    """The serve config's reading; one-way for a release without a ``two_way`` block."""
+    return config.two_way.default if config.two_way else "one-way"
 
 
 def _input_limit(max_input_tokens: int | None) -> int:
@@ -734,7 +740,8 @@ def capabilities(path: Path, options: dict) -> Capabilities:
     limit = _input_limit(options.get("max_input_tokens"))
     config = ServeConfig.read(path)
     _check_reading(config, options.get("reading"))
-    result = _capabilities(config, limit, path)
+    reading = reading_of(options.get("reading") or default_reading(config))
+    result = _capabilities(config, limit, path, reading)
     if options.get("vision") and not result.supports_images:
         raise ValueError(f"{path} has no vision weights or image settings")
     return result

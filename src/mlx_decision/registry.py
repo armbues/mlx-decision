@@ -63,6 +63,9 @@ class Family:
     # Repos the family loads but ``download`` does not offer, each pinned to
     # the commit it was checked against: (repo id, commit), as ``revision``.
     pins: tuple[tuple[str, str], ...] = ()
+    # The names the loader's ``reading`` takes (its release's aliases too), for a
+    # family with a choice.
+    readings: tuple[str, ...] = ()
 
 
 # In registration order, which is the order the docs list the families in.
@@ -82,6 +85,7 @@ def register_family(
     listing: Listing | None = None,
     capabilities: str | None = None,
     pins: tuple[tuple[str, str], ...] = (),
+    readings: tuple[str, ...] = (),
 ) -> None:
     _FAMILIES[name] = Family(
         name,
@@ -96,6 +100,7 @@ def register_family(
         listing,
         capabilities,
         pins,
+        readings,
     )
 
 
@@ -647,6 +652,12 @@ register_family(
     detect=_nemotron_detect,
     loader="mlx_decision.models.nemotron.model:load",
     capabilities="mlx_decision.models.nemotron.model:capabilities",
+    readings=(
+        "accuracy",
+        "throughput",
+        "state-sees-own-question",
+        "state-sees-no-questions",
+    ),
     pins=(
         (
             "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
@@ -696,6 +707,7 @@ register_family(
     detect=_h2o_detect,
     loader="mlx_decision.models.h2o.model:load",
     capabilities="mlx_decision.models.h2o.model:capabilities",
+    readings=("two-way", "one-way", "bidirectional", "causal"),
     listing=Listing("H2O-Lightning", "H2O.ai", "label tokens over Qwen3.5; text and images"),
     converter="mlx_decision.models.h2o.convert:convert",
     known_models=(

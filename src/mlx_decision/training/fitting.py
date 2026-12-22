@@ -1377,7 +1377,7 @@ def fit(
         "data": source.sha256,
         "version": __version__,
         **({"lora": adapter_meta} if adapter_meta else {}),
-        # H2O-Lightning: the mode the features were read in, served so.
+        # H2O-Lightning and Nemotron: the mode the features were read in, served so.
         **({"reading": reading} if (reading := getattr(model.backend, "reading", None)) else {}),
     }
     finish_stage("write")

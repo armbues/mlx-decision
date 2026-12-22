@@ -507,10 +507,12 @@ NoulFloorOption = Annotated[
 
 
 class Reading(StrEnum):
-    """H2O-Lightning's reading modes (from v1.4)."""
+    """The reading modes of H2O-Lightning (from v1.4) and of Nemotron."""
 
     two_way = "two-way"
     one_way = "one-way"
+    accuracy = "accuracy"
+    throughput = "throughput"
 
 
 ReadingOption = Annotated[
@@ -518,10 +520,12 @@ ReadingOption = Annotated[
     typer.Option(
         "--reading",
         case_sensitive=False,
-        help="How H2O-Lightning from v1.4 reads a prompt: two-way (the release's default; "
-        "the full-attention layers read each question's whole prompt both ways) or "
-        "one-way (causal, as v1.2.3; the state's computed prefix is shared, so faster "
-        "for many questions about one long state).",
+        help="How a model reads a prompt. Nemotron: accuracy (the default; the state is read "
+        "again with each question) or throughput (the state is read once, so faster for "
+        "many questions about one long state). H2O-Lightning from v1.4: two-way (the "
+        "release's default; the full-attention layers read each question's whole prompt "
+        "both ways) or one-way (causal, as v1.2.3; the state's computed prefix is shared, "
+        "so faster for many questions about one long state).",
     ),
 ]
 
@@ -1887,7 +1891,7 @@ def benchmark(
         fail(f"pass -m MODEL (or set models_dir or models in {config.path})")
     if len(references) > 1 or is_folder_of_models(references[0]):
         if reading is not None:
-            fail("--reading takes one model: pass -m with an H2O-Lightning model")
+            fail("--reading takes one model: pass -m with an H2O-Lightning or Nemotron model")
         arguments = ["--question-counts", questions, "--repeats", str(repeats)]
         arguments += ["--lengths", lengths] if lengths else []
         arguments += ["--no-memory-check"] if no_memory_check else []
