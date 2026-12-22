@@ -70,9 +70,11 @@ kept, so a run can be continued with --only.
 With --model (the release folder with its weights, at the pinned revision)
 the real model runs instead: bfloat16 on MPS, the logits in float32 (the
 release's `"head_dtype": "float32"`), every request whose prompts are at
-most --max-tokens long, no token ids or residuals kept; the shim's start-up
-checks run (the two-way probe's separation, the residual capture). Writes
-tests/parity/h2o/reference-v2.0-bf16.json.
+most --max-tokens long (a longer first read stops its request before it is
+read), no token ids or residuals kept; the shim's start-up checks run (the
+two-way probe's separation, the residual capture). Writes
+tests/parity/h2o/reference-v2.0-bf16.json, after every request, so a stopped
+run keeps what it has and goes on with --only.
 """
 
 import argparse
@@ -174,11 +176,17 @@ def shim_folder(release: Path, tiny: Path, into: Path) -> Path:
     return into
 
 
+class OverLimit(Exception):
+    """A question's first read is longer than the run's --max-tokens."""
+
+
 class Engine:
     """vLLM's part for the shim: tokenizer, chat template, images, the model.
 
     ``real``: the release's own weights in bfloat16 on ``device`` (every
-    prompt read); otherwise the tiny model in float32 on the CPU (prompts up
+    prompt read, but a first read over ``limit`` raises OverLimit before it
+    runs; ``first`` is the number of first reads, one per question, that
+    come before any re-read); otherwise the tiny model in float32 on the CPU (prompts up
     to TINY_TOKENS read, longer ones only tokenized). ``reads`` collects one
     entry per read, in the order the shim makes them.
     """
@@ -225,6 +233,7 @@ class Engine:
         self.processors = {}
         self.reads = []
         self.context = MAX_MODEL_LEN
+        self.limit, self.first = None, 0
 
     # vLLM's endpoints, as the shim calls them.
     def call(self, method, path, body=None):
@@ -318,6 +327,9 @@ class Engine:
             entry["image_grids"] = batch["image_grid_thw"].tolist()
         import numpy as np
 
+        first = len(self.reads) < self.first
+        if self.real and first and self.limit is not None and len(tokens) > self.limit:
+            raise OverLimit(f"{len(tokens)} tokens over the limit of {self.limit}")
         if self.real or len(tokens) <= TINY_TOKENS:
             logits, residual = self.run(tokens, mode == "bidirectional", batch)
             entry["read"] = True
@@ -459,10 +471,15 @@ class Reference:
         shim = self.shim
         reads = self.engine.reads
         reads.clear()
+        self.engine.limit, self.engine.first = limit, len(body["questions"])
         try:
             out = self.decide(DEFAULT_MODE, body)
         except (shim.Unprocessable, shim.BadRequest) as error:
             return {"refused": str(error)}
+        except OverLimit:
+            return None
+        finally:
+            self.engine.limit, self.engine.first = None, 0
         made = list(reads)
         questions = body["questions"]
         first, later = made[: len(questions)], made[len(questions) :]
@@ -601,34 +618,6 @@ def main() -> None:
             code = shim_folder(release, tiny, Path(folder) / "code")
             reference = Reference(code, release, tiny, layers=H2O_TINY_RESIDUAL_LAYERS)
             limit = None
-        for case in cases:
-            start = time.perf_counter()
-            body = {"state": case["state"], "questions": case["questions"]}
-            try:
-                parse_request(body)
-            except DecisionError as error:
-                if not args.model:
-                    results[case["id"]] = {"refused": str(error)}
-                continue
-            if case.get("images"):
-                body["images"] = [data_uri(open_image(spec)) for spec in case["images"]]
-            result = reference.request(body, limit)
-            if result is None:
-                continue
-            results[case["id"]] = result
-            print(f"{case['id']}: {time.perf_counter() - start:.1f} s", flush=True)
-        if not args.model:
-            for cap in LIMITS:
-                at = limits.setdefault(str(cap), {})
-                for case in cases:
-                    result = results.get(case["id"], {})
-                    if case.get("images") or "refused" in result:
-                        continue
-                    longest = max(e["tokens"] for e in result["questions"].values())
-                    if longest > cap:
-                        body = {"state": case["state"], "questions": case["questions"]}
-                        at[case["id"]] = reference.at_limit(body, cap)
-                print(f"limit {cap}: {len(at)} requests", flush=True)
         contract = reference.contracts[DEFAULT_MODE]
         meta = {
             "repo_id": REPO_ID,
@@ -664,9 +653,47 @@ def main() -> None:
             "torch": torch.__version__,
             "transformers": transformers.__version__,
         }
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    data = {"meta": meta, "results": results, **({"limits": limits} if limits else {})}
-    args.out.write_text(dump(data) + "\n")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+
+        def save() -> None:
+            # Through a temporary file, so a run stopped mid-write keeps the last one.
+            data = {"meta": meta, "results": results, **({"limits": limits} if limits else {})}
+            partial = args.out.with_name(args.out.name + ".partial")
+            partial.write_text(dump(data) + "\n")
+            partial.replace(args.out)
+
+        for case in cases:
+            start = time.perf_counter()
+            body = {"state": case["state"], "questions": case["questions"]}
+            try:
+                parse_request(body)
+            except DecisionError as error:
+                if not args.model:
+                    results[case["id"]] = {"refused": str(error)}
+                continue
+            if case.get("images"):
+                body["images"] = [data_uri(open_image(spec)) for spec in case["images"]]
+            result = reference.request(body, limit)
+            if result is None:
+                print(f"{case['id']}: over --max-tokens, not read", flush=True)
+                continue
+            results[case["id"]] = result
+            if args.model:
+                save()
+            print(f"{case['id']}: {time.perf_counter() - start:.1f} s", flush=True)
+        if not args.model:
+            for cap in LIMITS:
+                at = limits.setdefault(str(cap), {})
+                for case in cases:
+                    result = results.get(case["id"], {})
+                    if case.get("images") or "refused" in result:
+                        continue
+                    longest = max(e["tokens"] for e in result["questions"].values())
+                    if longest > cap:
+                        body = {"state": case["state"], "questions": case["questions"]}
+                        at[case["id"]] = reference.at_limit(body, cap)
+                print(f"limit {cap}: {len(at)} requests", flush=True)
+        save()
     print(f"wrote {len(results)} results to {args.out}")
 
 
