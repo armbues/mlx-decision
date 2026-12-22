@@ -657,19 +657,22 @@ register_family(
     detect=_nemotron_detect,
     loader="mlx_decision.models.nemotron.model:load",
     capabilities="mlx_decision.models.nemotron.model:capabilities",
+    listing=Listing("Nemotron", "NVIDIA", "answer codes over Ministral 3, 8B; text"),
     converter="mlx_decision.models.nemotron.convert:convert",
+    known_models=(
+        KnownModel(
+            "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
+            "Nemotron 3.5 Decision: NVIDIA's 8B decision model (Ministral 3), text",
+            "17.0 GB",
+            revision="cb83b363e8cbef0b2345a5f656eee0c5fc820146",
+        ),
+    ),
     quantizable=_text_matrix,
     readings=(
         "accuracy",
         "throughput",
         "state-sees-own-question",
         "state-sees-no-questions",
-    ),
-    pins=(
-        (
-            "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
-            "cb83b363e8cbef0b2345a5f656eee0c5fc820146",
-        ),
     ),
     # Not the release's code, chat template or model card annexes.
     files=(

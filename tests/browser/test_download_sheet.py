@@ -20,6 +20,7 @@ FAMILIES = [
     "d3",
     "GLiDE",
     "Base Labs",
+    "Nemotron",
     "H2O-Lightning",
     "d1 LFM3",
     "d1",

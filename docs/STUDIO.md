@@ -24,7 +24,7 @@ A few words used throughout: the **state** is what the model reads (a
 text, or any JSON value such as a ticket or a conversation), with one or
 more **questions**: a choice (one of several options), a score (a level
 on an ordered scale) or a noul (yes or no). A **family** is a kind of
-model (Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1, Laya, Julia; see
+model (Clef, pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning, d1 LFM3, d1, Laya, Julia; see
 [MODELS.md](MODELS.md)); each family has its own mark and colour in the
 Studio. **Jev** is TypeSafe AI's hosted decision service; the Studio
 answers the same API, so Jev's clients work against it. A **token** is
@@ -358,7 +358,9 @@ The inspector shows the picked model: Open in Playground, Load or
 Unload, Convert…; the memory it needs and its state now; its speed here
 (the median of its measured requests, or "Not measured yet"); what it
 reads (input limit, images, question types, options, whether
-instructions are needed); its files and where they came from, with the
+instructions are needed, and which of its two readings a
+[Nemotron](MODELS.md#nemotron) or [H2O-Lightning](MODELS.md#h2o-lightning)
+model answers in); its files and where they came from, with the
 family's licence note; the fitted models made from it; and how to name
 it from code (`"model": "NAME"` in the API, `-m ...` on the command
 line).
@@ -387,7 +389,7 @@ own folders (`models_dir` and the config file's `models`, or `-m`).
 
 Download a Model… (⌘D, on every page) opens a sheet with the families,
 then the picked family's models with their sizes, then for Clef, pplx,
-d3, GLiDE, Base Labs and H2O-Lightning Download as Original, 8-bit or 4-bit (each with its
+d3, GLiDE, Base Labs, Nemotron and H2O-Lightning Download as Original, 8-bit or 4-bit (each with its
 size and whether it fits: within the memory budget, over it (it would
 not load until the budget is raised) or too large for this Mac), as
 [`download`](CLI.md#getting-a-model-download) offers them. A model with
@@ -411,7 +413,7 @@ the list when it is complete.
 ### Convert
 
 Convert… (in the inspector and a row's menu) writes an 8-bit or 4-bit
-copy of a Clef, pplx, d3, GLiDE, Base Labs or H2O-Lightning model into the workspace's
+copy of a Clef, pplx, d3, GLiDE, Base Labs, Nemotron or H2O-Lightning model into the workspace's
 `models/`, as [`convert`](CLI.md#quantizing-convert) does, with its
 estimated size and a name (by default the model's with `-q8` or `-q4`).
 A conversion holds the GPU while it runs ([Jobs](#jobs-and-the-busy-gpu)).
@@ -627,7 +629,9 @@ pick for a model and its data and what to expect.
   it does (for Clef, with its decision head), that it takes minutes on
   a small model and hours on a large one, its memory at the peak, its
   own Options (epochs, learning rate, rank) and its own Start LoRA Fit
-  button. Start Fit keeps running the card picked above.
+  button. Start Fit keeps running the card picked above. Nemotron and
+  H2O-Lightning are fitted in their default reading; the other one is on
+  the command line ([`--reading`](TRAINING.md#fitted-models)).
 - **Result**: Save as, the fitted model's name in the workspace's
   `models/`; Options: the epochs, whether to stop early when the
   tuning rows get worse, the seed, and the Calibration that ends the fit

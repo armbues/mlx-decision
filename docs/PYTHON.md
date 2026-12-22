@@ -152,7 +152,8 @@ errors below for memory and platform.
 
 `load` takes options per model: `max_input_tokens` changes the input limit
 (Laya and Julia up to 8,192, d1-2B up to 128,000 per set of questions,
-pplx v1.2 and v1.3, d3, GLiDE and Base Labs up to 262,144; pplx v1.1,
+pplx v1.2 and v1.3, d3, GLiDE and Base Labs up to 262,144, Nemotron up to
+131,072; pplx v1.1,
 H2O-Lightning and d1-3B only lower),
 `strict_encoding=False` lets Julia cut what it would otherwise refuse,
 `dtype` sets Laya's and Julia's precision (default float16),
@@ -162,7 +163,10 @@ maximum), `noul_floor` sets H2O-Lightning's
 [yes/no floor](MODELS.md#h2o-lightning), `reading` sets how
 H2O-Lightning from v1.4 reads a prompt (`"two-way"`, the release's
 default, or `"one-way"`, faster for many questions about one long state;
-a v1.2.3 folder reads one-way only), `idk_below` turns on H2O-Lightning
+a v1.2.3 folder reads one-way only) and how
+[Nemotron](MODELS.md#nemotron) does (`"accuracy"`, the default, the state
+read again with each question, or `"throughput"`, once per request),
+`idk_below` turns on H2O-Lightning
 v2.0's ["I don't know" rule](MODELS.md#h2o-lightning) (off by default;
 0.8 is the release's cutoff), and `prefix_cache_gb` sets how much
 memory Clef, Base Labs, H2O-Lightning and d1 keep for
@@ -174,7 +178,8 @@ does not fit raises `mlx_decision.ModelTooLargeError` otherwise, a
 `DecisionError` whose `required` and `available` are in bytes. Without Apple Silicon (no Metal GPU), loading raises
 `mlx_decision.PlatformError`.
 `model.info()` describes the loaded model as JSON data: family,
-precision, H2O-Lightning's `reading` (`None` for other families), input
+precision, Nemotron's and H2O-Lightning's `reading` (`None` for other
+families), input
 limit, option limits and whether it takes images.
 
 ## Images

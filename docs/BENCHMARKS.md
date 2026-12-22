@@ -582,7 +582,8 @@ A warm request takes about as long as the same questions on a short state
 attend over the whole state, which adds a little. Keeping the 16,384-token
 state adds about 1.3 GB to the peak memory. pplx, d3, H2O-Lightning read
 two-way, Laya and Julia read the state together with each question, so
-they have nothing to reuse.
+they have nothing to reuse. Nemotron keeps nothing between requests in
+either reading.
 
 ```bash
 mlx-decision benchmark -m Cloudflare/clef-flash --lengths 16384
@@ -828,6 +829,21 @@ probability.
   question; in bf16 on MPS, 53 questions: elephant-1 within 0.017,
   joey-1 within 0.021, mean 0.0018 each, no changed answer. mammoth-1
   was not run against the release.
+- Nemotron 3.5 Decision: 146 requests (the 63 of the set above, the 34
+  below, the 27 pplx v1.2 and v1.3 add to them and 22 of its own) against
+  the release's own code, in both readings. The release answers 109 of
+  them; it refuses 36, most for images or missing instructions, and the
+  Jev request format one more. The token ids are the same for every
+  question of the 109, but for questions without instructions, which
+  mlx-decision asks by their id (compared without it). On two small
+  random models in the release's layout, on the CPU: within 0.000002 in
+  both readings. In bf16 on MPS, on the M2 Ultra, 338 questions of up to
+  24,336 tokens: accuracy, largest difference 0.031, mean 0.0007;
+  throughput 0.037, mean 0.0008; past 16,384 tokens within 0.015; one
+  changed answer in each, an exact tie. The readings differ from each
+  other far more than from the release: in its own answers they give
+  another top answer for 35 of 341 questions (median difference 0.016,
+  largest 0.79).
 - H2O-Lightning v1.4.2: 104 requests (the 97 above plus 7 of its own:
   empty instructions, empty option descriptions, images inside the
   state, five images, a yes/no question with `yes` / `no` option ids,

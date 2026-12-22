@@ -53,14 +53,19 @@ response body. `--image FILE` (repeatable) sends images along with the
 state (Clef, pplx, d3, Base Labs, H2O-Lightning, d1 LFM3). `--max-input-tokens N`
 (also on `chat`, `server` and `mcp`) changes the model's input limit,
 e.g. to give Laya up to 8,192 tokens, d1-2B up to 128,000 per set of
-questions, or pplx v1.2 and v1.3, d3, GLiDE and Base Labs up to 262,144;
+questions, pplx v1.2 and v1.3, d3, GLiDE and Base Labs up to 262,144, or Nemotron
+up to 131,072;
 `--noul-floor` changes H2O-Lightning's [yes/no floor](MODELS.md#h2o-lightning),
 and `--idk-below 0.8` turns on H2O-Lightning v2.0's
 ["I don't know" rule](MODELS.md#h2o-lightning), off by default.
-`--reading two-way` or `--reading one-way` (also on `chat`, `server`,
-`web`, `mcp` and `benchmark`) picks how H2O-Lightning from v1.4 reads a
-prompt: two-way, the release's default, or one-way, faster for many
-questions about one long state ([MODELS.md](MODELS.md#h2o-lightning)).
+`--reading` (also on `chat`, `server`, `web`, `mcp`, `benchmark`,
+`training fit` and `training eval`) picks how a model reads a prompt, for
+the two families with a choice. Nemotron: `accuracy`, the default, reads
+the state again with each question, `throughput` once per request
+([MODELS.md](MODELS.md#nemotron)). H2O-Lightning from v1.4: `two-way`,
+the release's default, or `one-way` ([MODELS.md](MODELS.md#h2o-lightning)).
+The second of each is faster for many questions about one long state and
+can answer differently. A model refuses the other family's readings.
 
 `mlx-decision --version` prints the installed version.
 
@@ -212,13 +217,14 @@ does, and asks nothing.
 
 Some releases are pinned to the commit mlx-decision was checked against
 (H2O-Lightning-4B at v2.0.6, pplx-decider v1.3 and its flash, d3.1-nano,
-the earlier pplx releases v1.1 and v1.2, the GLiDE models):
+the earlier pplx releases v1.1 and v1.2, the GLiDE models, Nemotron 3.5
+Decision):
 `download` and
 loading by repo id take that commit, not the repository's latest, so a
 later release does not reach you before it is checked. A local folder
 loads as it is.
 
-Clef, pplx, d3, GLiDE, Base Labs and H2O-Lightning models can also be stored quantized. After the model, the menu asks
+Clef, pplx, d3, GLiDE, Base Labs, Nemotron and H2O-Lightning models can also be stored quantized. After the model, the menu asks
 for full size, 8-bit or 4-bit, with the size of each and which of them fit
 in the Mac's memory (the largest that fits is the default); `--bits 8` or
 `--bits 4` chooses without asking:
@@ -243,7 +249,7 @@ as changed, since it no longer holds the repo's files.
 
 ## Quantizing: `convert`
 
-Laya, Julia, d1 LFM3 and d1 load as released. Clef, pplx, d3, GLiDE, Base Labs and H2O-Lightning can be
+Laya, Julia, d1 LFM3 and d1 load as released. Clef, pplx, d3, GLiDE, Base Labs, Nemotron and H2O-Lightning can be
 written as a smaller copy:
 
 ```bash
@@ -298,6 +304,13 @@ on its test set (278 questions), GLiDE-9B's 8-bit copy changed 2
 answers, both near ties (largest difference 0.045), uniform 4-bit 14,
 13 of them clear ones (0.18): prefer 8-bit. Its licence applies to the
 copies too.
+
+Nemotron takes all of these, mixed precision included. Of its LM head a
+copy keeps only the answer codes' rows, in float32, so even an
+unquantized copy is 1.1 GB smaller than the release (about 15.9 GB
+against 17.0 GB); 8-bit takes about 8.5 GB and uniform 4-bit about
+4.5 GB, calculated from the weights. NVIDIA's own 4-bit copy (NVFP4) is
+refused: convert the BF16 release instead.
 
 H2O-Lightning takes all of these, mixed precision included (about 4
 minutes to measure). Against the release's code on its test set (v1.4.2

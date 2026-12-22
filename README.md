@@ -175,6 +175,7 @@ suggests one by your Mac's memory.
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 18 GB (8-bit: 11 GB) | entailment and knowledge, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 8-bit: 33 GB | as elephant-1; not measured here beyond a check of its 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 5.0 GB (8-bit: 3.4 GB) | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
+| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 16 GB on short texts | choices with up to 256 options, long texts (up to 131,072 tokens); reads the state with each question, or once for all of them; not on the benchmarks yet |
 | H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 11 GB (8-bit: 9 GB) | answer type, entailment and science questions, long states, images; calibrated, unsure answers read twice |
 | LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B) | 1.9B | text, images, many languages | 5.3 GB | small and fast, with pictures; answers depend on which questions are asked together; commercial use limited by its licence |
 | LiquidAI's [d1-3B](https://huggingface.co/LiquidAI/d1-3B) | 3B | text, many languages | 12 GB | small and fast, many questions on one state; commercial use limited by its licence |
@@ -311,14 +312,18 @@ Questions and bug reports go to the
 
 mlx-decision is an independent open-source project, not affiliated with or
 endorsed by Cloudflare, Perplexity, the vLLM Semantic Router project,
-Fastino, Baseten (Base Labs), the OneJev project, H2O.ai, Nood Co, LiquidAI, TypeSafe AI, Convai Innovations or Supersonic Labs. Its server speaks a request and response format
+Fastino, Baseten (Base Labs), the OneJev project, NVIDIA, H2O.ai, Nood Co, LiquidAI, TypeSafe AI, Convai Innovations or Supersonic Labs. Its server speaks a request and response format
 compatible with TypeSafe AI's public Jev API. Clef and clef-flash
 (Cloudflare), pplx-decider (Perplexity), the d3 models (vLLM Semantic
 Router), H2O-Lightning (H2O.ai), Laya
 (Convai Innovations) and Julia 1 (Supersonic Labs) are used under their
 Apache-2.0 licences, elephant-1, mammoth-1 and joey-1 (Base Labs) under the MIT
 licence for Baseten's changes and Apache-2.0 for the Qwen3.5 models they are
-fine-tuned from (both apply, as their cards state), d1-2B and d1-3B (LiquidAI) under the LFM Open License v1.0,
+fine-tuned from (both apply, as their cards state), Nemotron 3.5 Decision (NVIDIA) under
+OpenMDW-1.1 (its notice names two models it was made from:
+Nemotron-Labs-Diffusion-8B, under the NVIDIA Nemotron Open Model License,
+and Mistral AI's Ministral-3-8B-Instruct-2512, under Apache-2.0),
+d1-2B and d1-3B (LiquidAI) under the LFM Open License v1.0,
 and the GLiDE models (Fastino) under the Fastino Community License
 (free; production use by a company with more than $10 million in annual
 revenue needs an agreement with Fastino, and commercial use shows "Built
@@ -327,19 +332,20 @@ does not ship their weights.
 
 ## Licence
 
-MIT, see [LICENSE](https://github.com/armbues/mlx-decision/blob/main/LICENSE). The Qwen3.5 and LFM2 model code and the gradient
+MIT, see [LICENSE](https://github.com/armbues/mlx-decision/blob/main/LICENSE). The Qwen3.5, Ministral 3 and LFM2 model code and the gradient
 checkpointing used for fine-tuning are adapted from
 [mlx-lm](https://github.com/ml-explore/mlx-lm) (MIT, Apple Inc.); the LFM3
 model code, vision tower and projector from
 [mlx-vlm](https://github.com/Blaizzy/mlx-vlm) (Apache-2.0, ported there from
 transformers); the Clef
 input encoding and head are ported from Cloudflare's release; the image
-preprocessing, vision tower, image positions and the ModernBERT encoder
-are ported from [transformers](https://github.com/huggingface/transformers);
+preprocessing, vision tower, image positions, the quoting of control tokens
+in Nemotron's requests and the ModernBERT encoder are ported from [transformers](https://github.com/huggingface/transformers);
 the pplx prompts are ported from pplx-decider's releases (v1.1, v1.2's
 joint request format and v1.3's), the d3 prompt from
 d3-flash's and d3.1-nano's reading of the state once from its release, the Base Labs prompt from [OneJev](https://github.com/OmniJev/OneJev),
-which serves Base Labs' models; the H2O-Lightning
+which serves Base Labs' models; the Nemotron prompt from NVIDIA's
+release (OpenMDW-1.1); the H2O-Lightning
 prompt, its selection of a long state's parts and the lifting of images
 out of the state from H2O-Lightning's release, and v2.0's prompt,
 re-reads and calibration head from its v2.0 release (its prompt contract
@@ -349,11 +355,11 @@ and d1-3B's documented and observed behaviour, without their releases'
 code; the Laya and Julia
 head and input encoding are ported from the
 [laya](https://pypi.org/project/laya/) package and Julia 1's release (all
-Apache-2.0). The Studio's page ships
+Apache-2.0 unless noted). The Studio's page ships
 [Preact](https://preactjs.com) and
 [Preact Signals](https://github.com/preactjs/signals) (MIT) and
 [htm](https://github.com/developit/htm) (Apache-2.0). Their licence texts are in `LICENSES/`. The test photos are
 public domain or CC0 (`tests/parity/images/SOURCES.md`). Model weights keep
 their own licence (Clef, clef-flash, pplx-decider, d3, H2O-Lightning,
 Laya, Julia 1: Apache-2.0; elephant-1, mammoth-1, joey-1: MIT for Baseten's
-changes and Apache-2.0 for their Qwen3.5 base; d1-2B, d1-3B: LFM Open License v1.0; GLiDE: Fastino Community License).
+changes and Apache-2.0 for their Qwen3.5 base; Nemotron 3.5 Decision: OpenMDW-1.1; d1-2B, d1-3B: LFM Open License v1.0; GLiDE: Fastino Community License).

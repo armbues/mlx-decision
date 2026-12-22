@@ -53,8 +53,8 @@ def test_the_families_in_the_public_order_with_their_models(make_studio):
     offered = make_studio().get("/studio/api/downloads").json()
     titles = [family["title"] for family in offered["families"]]
     assert titles == [
-        "Clef", "pplx", "d3", "GLiDE", "Base Labs", "H2O-Lightning", "d1 LFM3", "d1", "Laya",
-        "Julia",
+        "Clef", "pplx", "d3", "GLiDE", "Base Labs", "Nemotron", "H2O-Lightning", "d1 LFM3",
+        "d1", "Laya", "Julia",
     ]  # fmt: skip
     clef = offered["families"][0]
     assert clef["maker"] and clef["summary"]

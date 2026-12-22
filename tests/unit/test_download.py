@@ -239,6 +239,7 @@ def test_the_menu_lists_known_models_and_other():
         "baselabs/elephant-1",
         "baselabs/mammoth-1",
         "baselabs/joey-1",
+        "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
         "h2oai/h2o-lightning-4b",
         "LiquidAI/d1-2B",
         "LiquidAI/d1-3B",
@@ -248,8 +249,8 @@ def test_the_menu_lists_known_models_and_other():
         "SupersonicLabs/Julia-1",
     ]
     down = "\x1b[B"
-    # Families: Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1, Laya, Julia,
-    # then "Other...".
+    # Families: Clef, pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning, d1 LFM3, d1,
+    # Laya, Julia, then "Other...".
     for typed, expected in [
         ("\r\r", "Cloudflare/clef-flash"),  # Clef, its first model
         (down + "\r\r", "perplexity-ai/pplx-decider-flash-v1.3"),
@@ -259,14 +260,16 @@ def test_the_menu_lists_known_models_and_other():
         (down * 4 + "\r\r", "baselabs/elephant-1"),
         (down * 4 + "\r" + down + "\r", "baselabs/mammoth-1"),
         (down * 4 + "\r" + down * 2 + "\r", "baselabs/joey-1"),
-        (down * 5 + "\r", "h2oai/h2o-lightning-4b"),  # one model: no second menu
-        (down * 6 + "\r", "LiquidAI/d1-2B"),
-        (down * 7 + "\r", "LiquidAI/d1-3B"),
+        # One model: no second menu.
+        (down * 5 + "\r", "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16"),
+        (down * 6 + "\r", "h2oai/h2o-lightning-4b"),
+        (down * 7 + "\r", "LiquidAI/d1-2B"),
+        (down * 8 + "\r", "LiquidAI/d1-3B"),
         (down * 2 + "\r" + down * 6 + "\r", "vllm-sr/d3-edge"),
         # d3, "Back" (its eighth entry), d3 again (still selected), its second model.
         (down * 2 + "\r" + down * 7 + "\r" + "\r" + down + "\r", "vllm-sr/d3"),
         (down * 2 + "\r" + down * 3 + "\r", "vllm-sr/d3.1-nano"),
-        (down * 10 + "\rorg/model\r", "org/model"),
+        (down * 11 + "\rorg/model\r", "org/model"),
     ]:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
             pipe.send_text(typed)

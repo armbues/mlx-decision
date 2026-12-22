@@ -66,6 +66,32 @@ All notable changes to this project are documented here. The format follows
   type, entailment (with less than half the calibration error) and
   science questions (TREC 93.6%, ANLI round 3 62.3%, OpenBookQA 95.6%),
   and 2.3 points behind on sentiment.
+- Nemotron 3.5 Decision (`nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16`,
+  8B, text only, OpenMDW-1.1) through the same API, `run`, `chat`,
+  `server`, `mcp`, `benchmark`, `training` and the Studio, and in the
+  `download` menu, pinned to the commit it was checked at. Choices take 2
+  to 256 options, scores 2 to 256 levels. It has two readings:
+  `accuracy`, the release's default, reads the state again with each
+  question; `throughput` reads it once per request, for many questions
+  about one long state. `--reading` (Python: `reading`) picks one. They
+  do not always agree: in the release's own answers they give another top
+  answer for 35 of 341 questions of the test set. 32,768 tokens per
+  question with its state by default, up to 131,072 with
+  `--max-input-tokens`; a longer question is refused, naming it, never
+  cut. A question without instructions is asked by its id, where the
+  release refuses it. `convert` and `download --bits` make 8-bit and
+  4-bit copies, `convert --target-bits` mixed-precision ones; NVIDIA's
+  own 4-bit copy (NVFP4) is refused with a pointer to them. `training
+  fit` takes `readout` and `lora` in both readings. The token ids match
+  the release's code for every question of the test set; in bf16 it is
+  within 0.031 of that code run in bf16 read for accuracy and 0.037 for
+  throughput (mean 0.0007 and 0.0008, 338 questions, one exact tie
+  changed in each).
+- `--reading` on `training fit` and `training eval`, for Nemotron and
+  H2O-Lightning v1.4: a fit can be made in the reading that is not the
+  model's default, and is served in it.
+- The Studio's Models page shows the reading of a Nemotron or
+  H2O-Lightning model.
 
 ### Changed
 
@@ -73,6 +99,21 @@ All notable changes to this project are documented here. The format follows
   the head fit and the fine-tune do, so one unusual batch does not throw
   the training off. A new LoRA fit differs slightly from one made before
   with the same data and seed.
+
+### Fixed
+
+- Fitting a fitted H2O-Lightning model again keeps the reading it was
+  made in, unless another is asked for. Before, the new fit went back to
+  the model's default reading.
+- The `finetune` (Laya, Julia) and `head` (Clef) fits train from their
+  first step. Before, it ran at a learning rate of 0 and changed nothing,
+  so a run of a single step gave back the base's weights. A new fit
+  differs slightly from one made before with the same data and seed.
+- Studio: with unsaved edits to a question set, renaming or deleting that
+  set in another tab could send the page into an endless update ("Cycle
+  detected") and leave it on the old address.
+- Studio: a batch that had just ended or been cancelled could briefly
+  still be reported as running.
 - `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.6
   (before: v1.4.2). Folders holding v1.4.2 or v1.2.3 load and answer as
   before.

@@ -7,7 +7,7 @@ memory it needs. The README has a short version of this table.
 - [How they read a request](#how-they-read-a-request)
 - [Memory](#memory)
 - [Clef](#clef), [pplx](#pplx), [d3](#d3), [GLiDE](#glide), [Base Labs](#base-labs),
-  [H2O-Lightning](#h2o-lightning), [d1 LFM3](#d1-lfm3), [d1](#d1), [Laya](#laya),
+  [Nemotron](#nemotron), [H2O-Lightning](#h2o-lightning), [d1 LFM3](#d1-lfm3), [d1](#d1), [Laya](#laya),
   [Julia](#julia)
 
 | Model | Size | Input | Limit | Memory | Short request | Speedup | Good at |
@@ -24,6 +24,7 @@ memory it needs. The README has a short version of this table.
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 16,384 tokens per question (up to 262,144) | 18 GB (8-bit: 11 GB) | 0.29 s | - | entailment and science questions, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 16,384 tokens per question (up to 262,144) | 8-bit: 33 GB | - | - | as elephant-1; checked only as an 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 16,384 tokens per question (up to 262,144) | 5.0 GB (8-bit: 3.4 GB) | 0.07 s | - | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
+| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 32,768 tokens per question (up to 131,072) | 16 GB on short texts | - | - | up to 256 options; reads the state with each question or once for all of them; not on the benchmarks yet |
 | H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 131,072 tokens per question | 11 GB (8-bit: 9 GB; v1.4.2) | - | - | answer type, entailment, science questions, images, long states; calibrated, unsure answers read twice |
 | LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B) | 1.9B | text, images, many languages | 32,768 tokens per set of 16 questions (up to 128,000) | 5.3 GB | 0.04 s | 1.4x | small and fast, images; answers depend on which questions are asked together; commercial use limited by its licence |
 | LiquidAI's [d1-3B](https://huggingface.co/LiquidAI/d1-3B) | 3B | text, many languages | 32,768 tokens per question | 12 GB | 0.06 s | 1.1x | small and fast, many questions on one state; commercial use limited by its licence |
@@ -105,7 +106,9 @@ attention looking both ways over it, so its time grows with the number
 of questions; v2.0 also reads an unsure answer a second time. Base Labs
 and d3.1-nano compute the state once too, reading it both ways, and then
 run the questions together in one batch: each sees the state and
-itself, never the other questions. d1 LFM3 reads the questions in sets of
+itself, never the other questions. Nemotron can do either: by default it
+reads the state again with each question, and in its throughput reading
+once per request; in both, a question never sees the others. d1 LFM3 reads the questions in sets of
 16, each set one sequence with the whole state, in which the state's
 tokens also see the set's questions; so its answers depend on which
 questions share a set and in what order.
@@ -115,7 +118,7 @@ questions share a set and in what order.
 Before reading the weights, loading checks that the model fits: its
 weights plus 10% must be within the GPU's recommended working set
 (macOS swaps beyond it). A model that does not fit is refused with both
-sizes and, for Clef, pplx, d3, GLiDE, Base Labs and H2O-Lightning, the `convert` command for a
+sizes and, for Clef, pplx, d3, GLiDE, Base Labs, Nemotron and H2O-Lightning, the `convert` command for a
 smaller copy that fits.
 `--no-memory-check` loads it anyway.
 
@@ -183,7 +186,8 @@ are the same as without reuse, within the parity tolerance.
 H2O-Lightning read one-way and d1 keep recent states the same way (d1 only states long enough to be
 worth it). pplx, d3, H2O-Lightning read two-way, d1 LFM3, Laya and Julia
 read the state together with the questions, so they have nothing to
-reuse.
+reuse. Nemotron keeps nothing between requests either: its throughput
+reading shares the state within one request only.
 
 ## pplx
 
@@ -525,6 +529,79 @@ it is within 0.010 of the release's runtime (mean 0.0007), with no
 changed answer. mammoth-1 was only
 checked as an 8-bit copy: it agrees with elephant-1 on 153 of the 166
 top answers; it is not on the benchmarks.
+
+## Nemotron
+
+NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16)
+is an 8B model on the Ministral 3 architecture, with attention looking
+both ways in every layer. It reads text only; images are refused. Its
+weights and code are under OpenMDW-1.1, a permissive licence; pass the
+folder's `LICENSE` and `NOTICE` on with the model (`download` and
+`convert` keep them). `download` and loading by repo id take the commit
+mlx-decision was checked against.
+
+A question's prompt is one JSON object, the state first and then the
+question with its options under answer codes, and the answer is read at
+the prompt's last token. A choice takes 2 to 256 options, none with an
+empty name, and a score 2 to 256 levels. Tokens with a role in the
+prompt are read as plain text wherever they stand in a request, so a
+state cannot end the user's turn. A question without instructions is
+asked by its id, so give it a telling one (the release refuses such a
+question).
+
+The release reads a request in one of two ways, and so does mlx-decision
+(`--reading accuracy|throughput` on `run`, `chat`, `server`, `web`,
+`mcp`, `benchmark`, `training fit` and `training eval`; Python:
+`reading=`):
+
+- **accuracy**, the release's default and mlx-decision's: each question
+  is read in its own sequence with the whole state, so the model reads
+  the state with the question in view. The time grows with the number of
+  questions, and the state counts once per question in the input tokens.
+- **throughput**: the state is read once per request, without the
+  questions in view, and each question continues from it. More questions
+  about a long state cost little, and the state counts once.
+
+In both, a question never sees the others, so its answer does not depend
+on what else is asked. The two readings do answer differently: in the
+release's own answers they give another top answer for 35 of the 341
+questions of the test set (the median difference in probability is
+0.016, the largest 0.79). Keep accuracy for one or a few questions, or
+when a wrong answer costs more than the time; take throughput for many
+questions about one long state, after comparing the two on your own
+examples ([`training eval --reading`](TRAINING.md#evaluating) scores
+either). NVIDIA's card says that accuracy can drop in throughput mode,
+depending on the task; the benchmark scores it lists are for the 4-bit
+copy (NVFP4) read that way, so they do not describe the default here.
+
+The input limit applies per question, the state included: 32,768 tokens
+by default, up to 131,072 with `--max-input-tokens` (Python:
+`max_input_tokens`). Longer input is refused, naming the question, never
+cut.
+
+| Copy | Disk | The fit check needs |
+|---|---|---|
+| bf16 (as released) | 17.0 GB | 18.7 GB: 32 GB Macs and up |
+| 8-bit | about 8.5 GB | about 9.4 GB: 16 GB Macs and up |
+| 4-bit | about 4.5 GB | about 5 GB: 16 GB Macs and up |
+
+The copies' sizes are calculated from the weights. In bf16 the model
+peaked at 16.1 GB on short messages; long inputs need more.
+[`convert`](CLI.md#quantizing-convert) and `download --bits` write the
+copies; the answer codes' rows of the LM head (all the readout uses of
+it) stay in float32 and the rest of the head is left out, 1.1 GB in
+bf16. NVIDIA's own 4-bit release (NVFP4) does not load: use the BF16
+release and convert it.
+
+[`training fit`](TRAINING.md#kinds) takes a readout fit, a LoRA fit and a
+calibration, each in either reading. A fitted model answers only in the
+reading it was fitted in.
+
+The prompt and token ids match the release's code for every question of
+the test set. In bf16 on an M2 Ultra the probabilities are within 0.031
+of that code run in bf16 on the same Mac read for accuracy (mean 0.0007)
+and within 0.037 read for throughput (mean 0.0008), over 338 questions
+of up to 24,336 tokens; one top answer changed in each, an exact tie.
 
 ## H2O-Lightning
 

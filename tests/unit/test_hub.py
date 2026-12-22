@@ -212,6 +212,14 @@ def test_earlier_pplx_releases_are_pinned_without_being_offered():
     assert pinned_revision("vllm-sr/d3.1-nano") == "2235850e24a41221d669e87578e87f845dd3388b"
 
 
+def test_nemotron_is_offered_at_its_checked_commit():
+    from mlx_decision.registry import get_family, pinned_revision
+
+    (model,) = get_family("nemotron").known_models
+    assert model.repo_id == "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16"
+    assert pinned_revision(model.repo_id) == "cb83b363e8cbef0b2345a5f656eee0c5fc820146"
+
+
 def test_a_pinned_repo_resolves_to_its_checked_commit_without_the_network(pinned, monkeypatch):
     snapshot = write_model(pinned / PIN)
     write_model(pinned / ("0" * 40))  # a later main, also cached

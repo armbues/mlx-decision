@@ -57,7 +57,7 @@ Apple M5 Pro (20-core GPU, 64 GB); the runs behind them are in
 
 | Your model | `auto` trains | Takes | Try instead |
 |---|---|---|---|
-| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout`: each option's readout row | one scoring pass, then seconds | `lora` when the network has to see something new |
+| pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning, d1 LFM3, d1 | `readout`: each option's readout row | one scoring pass, then seconds | `lora` when the network has to see something new |
 | Laya, Julia | `finetune`: the whole encoder | minutes | `--head-only` when memory is short |
 | Clef | `head`: the decision head | minutes, and disk for stored states | `calibrate`, often the useful one; `lora` adapts the network with the head |
 
@@ -217,12 +217,21 @@ first check, a quarter of an epoch in, and the fit stopped there. The
 27B models (Clef 27B, pplx 27B, mammoth-1) have been measured for
 memory only ([Memory and time](#memory-and-time)).
 
+Nemotron 3.5 Decision was tried with LoRA on one dataset, NVIDIA's
+fictional security alerts (made by its generator: 110 alerts to train
+on, 50 to tune on, 32 to test, five questions each). With the default
+settings on an M2 Ultra it went from 106 to 157 right of the 160 test
+questions in 28 minutes, before the gradient clipping of today's
+defaults (a clipped run at rank 32 got 157 too). Training and test
+alerts come from the same generator, so expect less on real data; a
+readout fit was not run on them.
+
 Peak memory of these runs, as `training fit` estimated it on the M2
 Ultra (which, without the M5's matrix units, also counts the DeltaNet
 layers' training state; see [Memory and time](#memory-and-time)): LoRA
 40.4 GB for clef-flash, 19.1 GB for pplx flash (18.6 on photos), 19.7
-GB for H2O-Lightning-4B, 12.3 GB for joey-1 (21.7 on photos) and 9.9 GB
-for d1-3B; Clef's head fit 24.2 GB and the readout fits 6 to 11 GB.
+GB for H2O-Lightning-4B, 12.3 GB for joey-1 (21.7 on photos), 9.9 GB
+for d1-3B and 27 GB for Nemotron on the alerts; Clef's head fit 24.2 GB and the readout fits 6 to 11 GB.
 
 What to expect in general:
 
@@ -661,7 +670,7 @@ with a calibration ([The closing calibration](#the-closing-calibration)):
 | Family | `auto` | What is trained | Written to the fitted folder | Also available |
 |---|---|---|---|---|
 | Clef | `head` | the decision head on top of the frozen backbone | the head (clef-flash: 244 MB) | `calibrate`, `lora` |
-| pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1 | `readout` | each option's readout row and a bias, on the frozen network | rows and biases (kilobytes) | `calibrate`, `lora` |
+| pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning, d1 LFM3, d1 | `readout` | each option's readout row and a bias, on the frozen network | rows and biases (kilobytes) | `calibrate`, `lora` |
 | Laya, Julia | `finetune` | the whole encoder and the marker head (`--head-only`: the head alone) | the encoder and head (Julia 0.3 GB, laya 0.8 GB) | `calibrate` |
 
 H2O-Lightning v2.0 is not fitted: its release's calibration head was
@@ -675,7 +684,7 @@ and v1.2.3 fit as above.
   It is fitted to the model's probabilities by minimum log loss, in under
   a second after one scoring pass. Accuracy changes only through the
   biases. The probabilities then match how often the model is right.
-- **`readout`** (pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3, d1): these models read an
+- **`readout`** (pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning, d1 LFM3, d1): these models read an
   answer from the last hidden state through one row per option (of the
   language model's output layer, or pplx's, d3's and GLiDE's own readout). The fit
   trains those rows plus a bias per
@@ -696,8 +705,8 @@ and v1.2.3 fit as above.
   in bf16 with float32 master weights and moments, and activations are
   recomputed per layer (gradient checkpointing). The fitted weights are
   stored in bf16.
-- **`lora`** (Clef, pplx, d3, GLiDE, Base Labs, H2O-Lightning, d1 LFM3,
-  d1; never `auto`'s pick): adapts the network
+- **`lora`** (Clef, pplx, d3, GLiDE, Base Labs, Nemotron, H2O-Lightning,
+  d1 LFM3, d1; never `auto`'s pick): adapts the network
   itself. Small low-rank adapters (LoRA) go on the MLP projections of
   every decoder layer, and train together with each question's readout
   rows and option biases (starting from the release's rows, or from a
@@ -706,12 +715,13 @@ and v1.2.3 fit as above.
   head, or from a head fit's when the base is one, and the fitted
   folder holds both. The loss runs through the model's own
   prompt and readout, as it answers; the vision tower runs once per
-  image and stays frozen (d1 and GLiDE take no images). A pplx v1.2
+  image and stays frozen (d1, GLiDE and Nemotron take no images). A pplx v1.2
   request trains all its questions in its one pass, a v1.3 request each
-  question in its own; H2O-Lightning
-  trains in the reading it is loaded with and its fit is served in
-  that reading. Where serving computes a state once for several
-  questions (Base Labs, d3.1-nano, H2O-Lightning one-way, d1), training runs each
+  question in its own; Nemotron and H2O-Lightning
+  train in the reading they are loaded with (`--reading`), and the fit is
+  served in that reading. Where serving computes a state once for several
+  questions (Base Labs, d3.1-nano, Nemotron's throughput reading,
+  H2O-Lightning one-way, d1), training runs each
   question's whole prompt, which gives the same answers at more
   compute for examples with many questions. AdamW 1e-4 (`--learning-rate`; above about
   3e-4 the fit breaks down), a short warm-up and a linear decay, gradients
@@ -813,7 +823,7 @@ its largest training step (up to 16 text examples in a batch, an example
 with images alone) and the vision tower's rows of every training image,
 which it keeps for the run (about 0.3 MB per pet photo on d3-edge,
 1.2 MB per Doom frame on d1-2B). On an M1 to M4 Mac, the families with
-DeltaNet layers (every LoRA family but d1 and d1 LFM3) need more to
+DeltaNet layers (every LoRA family but Nemotron, d1 and d1 LFM3) need more to
 train: MLX keeps a state for every token of the step there, about 1 MB
 a token on d3-edge, 2 MB on the 9B models and 3 MB on the 27B ones, so
 a full batch of text can add 4 to 13 GB; from the M5 on it does not. The estimate before
@@ -882,7 +892,8 @@ above (see the table at the top):
 - LoRA, on the M2 Ultra of the LoRA table: per example and epoch about
   0.1 s for d1-3B, 0.17 s for joey-1, 0.35 to 0.37 s for pplx flash and
   H2O-Lightning-4B, 0.84 s for clef-flash on SST-5's short reviews;
-  0.85 s per photo for joey-1 and 1.85 s for pplx flash. Dev checks and
+  0.80 s for Nemotron per question of the security alerts; 0.85 s per
+  photo for joey-1 and 1.85 s for pplx flash. Dev checks and
   the scoring before and after come on top: clef-flash's SST-5 run
   took 73 minutes, 38 of them training (one epoch of 2,700 rows).
 
@@ -1010,11 +1021,25 @@ can make the model worse at others, so check the questions you rely on
 with `training eval`.
 
 H2O-Lightning's yes/no floor still applies after a fit, and every
-family keeps its input limits and checks. An H2O-Lightning fit answers
-in the [reading](MODELS.md#h2o-lightning) its base was read in when it
-was made: two-way for v1.4 unless the fit was made one-way (in Python,
-`fit(..., reading="one-way")`), one-way for v1.2.3. Loading it takes that
-reading by itself; asking for the other one (`--reading`) is refused.
+family keeps its input limits and checks.
+
+**A fit belongs to one reading.** Nemotron and H2O-Lightning can read a
+request in two ways ([Nemotron](MODELS.md#nemotron),
+[H2O-Lightning](MODELS.md#h2o-lightning)). A fit of theirs answers in the
+reading its base was read in when it was made: the model's default
+(Nemotron: accuracy; H2O-Lightning v1.4: two-way, v1.2.3: one-way), or
+the one `training fit --reading` names (Python:
+`fit(..., reading="throughput")`). So choose the reading you will serve
+in before you fit:
+
+```bash
+mlx-decision training fit -m nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16 \
+  --data tickets.jsonl --reading throughput -o nemotron-tickets
+```
+
+Loading the fit takes its reading by itself; asking for the other one
+(`--reading`) is refused. Fitting a fitted model again keeps its
+reading, unless `--reading` names the other.
 
 ### Exporting a LoRA fit
 
@@ -1082,6 +1107,12 @@ the results as `--json` prints them), and, with
 `MLX_DECISION_WATCH_STDIN=1`, stops when a pipe on stdin closes, as
 `training fit` does. Evaluation needs no extra.
 
+Nemotron and H2O-Lightning v1.4 are scored in their default reading, or
+in the one `--reading` names, which then applies to both models. A fitted
+model takes its own reading by itself, but the base after `--compare` is
+read in its default one: for a fit made in the other reading, pass that
+as `--reading`, so that both are read the same way.
+
 Scores from `training eval` are measured on data the fit has not seen
 only if you give it such data: use a test split or your own held-back
 examples, not the training file.
@@ -1133,7 +1164,8 @@ fifth),
 `stop=` (as `cancel=`: ends a lora fit's training and keeps its best
 dev check, as the first Ctrl-C does),
 `head_only=`, `early_stop=`, `overwrite=` and
-the loader's options (`max_input_tokens=`, H2O-Lightning's `reading=`).
+the loader's options (`max_input_tokens=`, Nemotron's and H2O-Lightning's
+`reading=`).
 On a [mix](#mixes-of-datasets), `result.sources` holds the report per
 source (`held_out`, and per question `before` and `after`), and each of
 `evaluate`'s models has `sources` (per source and question, its
