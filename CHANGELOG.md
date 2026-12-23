@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 [docs/STABILITY.md](docs/STABILITY.md) calls stable does not break before
 2.0 (before 1.0, minor versions could change the interface).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-23
 
 ### Added
 
@@ -110,6 +110,16 @@ All notable changes to this project are documented here. The format follows
   the head fit and the fine-tune do, so one unusual batch does not throw
   the training off. A new LoRA fit differs slightly from one made before
   with the same data and seed.
+- `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.6
+  (before: v1.4.2). Folders holding v1.4.2 or v1.2.3 load and answer as
+  before.
+- pplx-decider-flash-v1.2 and pplx-decider-v1.2 leave the `download`
+  menu for v1.3; by repo id they still load and download, pinned to the
+  commits of their tokenizer fix of 2026-11-25, which they were checked
+  at. pplx v1.1 is pinned to its fix of the same day.
+- pplx v1.1 reads images up to 2048 x 2048 pixels worth (64 to 4,096
+  tokens each), as its release's code does since 2026-10-09 (before:
+  512 x 512); `--max-image-mp` lowers it.
 
 ### Fixed
 
@@ -128,16 +138,6 @@ All notable changes to this project are documented here. The format follows
 - `server` and `web` no longer count 2 GB for kept states in the memory an
   H2O-Lightning model needs when it reads two-way (its default from v1.4),
   where it keeps none.
-- `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.6
-  (before: v1.4.2). Folders holding v1.4.2 or v1.2.3 load and answer as
-  before.
-- pplx-decider-flash-v1.2 and pplx-decider-v1.2 leave the `download`
-  menu for v1.3; by repo id they still load and download, pinned to the
-  commits of their tokenizer fix of 2026-11-25, which they were checked
-  at. pplx v1.1 is pinned to its fix of the same day.
-- pplx v1.1 reads images up to 2048 x 2048 pixels worth (64 to 4,096
-  tokens each), as its release's code does since 2026-10-09 (before:
-  512 x 512); `--max-image-mp` lowers it.
 - `download` of Base Labs' models also fetches their `NOTICE`, and the
   README states their licence as their cards now do: MIT for Baseten's
   changes and Apache-2.0 for the Qwen3.5 base.
