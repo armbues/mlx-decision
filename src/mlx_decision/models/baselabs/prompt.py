@@ -1,4 +1,5 @@
 # Copyright the OneJev authors.
+# Portions copyright (c) 2026 Baseten Labs, Inc.
 #
 # Ported from OneJev (https://github.com/OmniJev/OneJev, commit
 # 81ce62f1597c91e46767d4d02d6ac2e18534fe94, with Base Labs' serve.patch from
@@ -7,8 +8,10 @@
 # render_question's default "tagged" layout, state_block, build_messages and
 # the prompt strings) and qev/engine.py (the shared prefix and its check in
 # _prefix_and_suffix_ids and _split), with the text the releases' chat
-# template (chat_template.jinja, Qwen's) renders for those messages, all
-# under the Apache License 2.0. See LICENSES/onejev-Apache-2.0.txt.
+# template (chat_template.jinja, Qwen's) renders for those messages,
+# under the Apache License 2.0. See LICENSES/onejev-Apache-2.0.txt. Baseten's
+# changes (serve.patch, here _split) are under the MIT License. See
+# LICENSES/baselabs-MIT.txt.
 #
 # Modified for mlx-decision: questions arrive as mlx-decision's request
 # types; only the production template (no other layouts, no option order

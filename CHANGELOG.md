@@ -141,6 +141,9 @@ All notable changes to this project are documented here. The format follows
 - `download` of Base Labs' models also fetches their `NOTICE`, and the
   README states their licence as their cards now do: MIT for Baseten's
   changes and Apache-2.0 for the Qwen3.5 base.
+- The package's licence texts include Baseten's MIT licence, for their
+  changes to OneJev that the Base Labs prompt uses, and the README names
+  the sources of the LoRA layers (mlx-lm) and of the LFM3 code correctly.
 
 ## [1.4.0] - 2026-11-30
 

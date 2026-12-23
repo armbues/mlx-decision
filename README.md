@@ -335,19 +335,20 @@ does not ship their weights.
 
 ## Licence
 
-MIT, see [LICENSE](https://github.com/armbues/mlx-decision/blob/main/LICENSE). The Qwen3.5, Ministral 3 and LFM2 model code and the gradient
-checkpointing used for fine-tuning are adapted from
+MIT, see [LICENSE](https://github.com/armbues/mlx-decision/blob/main/LICENSE). The Qwen3.5, Ministral 3 and LFM2 model code and the LoRA
+layers and gradient checkpointing used for fine-tuning are adapted from
 [mlx-lm](https://github.com/ml-explore/mlx-lm) (MIT, Apple Inc.); the LFM3
 model code, vision tower and projector from
-[mlx-vlm](https://github.com/Blaizzy/mlx-vlm) (Apache-2.0, ported there from
-transformers); the Clef
+[mlx-vlm](https://github.com/Blaizzy/mlx-vlm) (Apache-2.0, adapted there from
+the reference code that comes with LFM3-VL's weights); the Clef
 input encoding and head are ported from Cloudflare's release; the image
 preprocessing, vision tower, image positions, the quoting of control tokens
 in Nemotron's requests and the ModernBERT encoder are ported from [transformers](https://github.com/huggingface/transformers);
 the pplx prompts are ported from pplx-decider's releases (v1.1, v1.2's
 joint request format and v1.3's), the d3 prompt from
-d3-flash's and d3.1-nano's reading of the state once from its release, the Base Labs prompt from [OneJev](https://github.com/OmniJev/OneJev),
-which serves Base Labs' models; the Nemotron prompt from NVIDIA's
+d3-flash's and d3.1-nano's reading of the state once from its release
+(whose notice credits portions to Base Labs, MIT), the Base Labs prompt from [OneJev](https://github.com/OmniJev/OneJev),
+which serves Base Labs' models, with their changes to it (MIT); the Nemotron prompt from NVIDIA's
 release (OpenMDW-1.1); the H2O-Lightning
 prompt, its selection of a long state's parts and the lifting of images
 out of the state from H2O-Lightning's release, and v2.0's prompt,

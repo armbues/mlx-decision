@@ -6,6 +6,8 @@
 # d3_runtime.py (D3.state_block, D3._run_state_once: the state block once,
 # the question blocks on it), under the Apache License 2.0. See
 # LICENSES/d3-Apache-2.0.txt.
+# The release's notice, which credits portions to Base Labs (MIT), is
+# LICENSES/d3.1-nano-NOTICE.txt.
 #
 # Modified for mlx-decision: the pass runs on the Qwen3.5 backbone's cache
 # continuation (``models.letter_once``, shared with other families); errors

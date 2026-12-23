@@ -5,6 +5,8 @@
 # 2235850e24a41221d669e87578e87f845dd3388b), file d3_runtime.py
 # (D3._run_state_once: the state block once, the question blocks on it),
 # under the Apache License 2.0. See LICENSES/d3-Apache-2.0.txt.
+# The release's notice, which credits portions to Base Labs (MIT), is
+# LICENSES/d3.1-nano-NOTICE.txt.
 #
 # Modified for mlx-decision: the pass runs on the backbone's cache
 # continuation (``models.state_once``) and serves every letter-readout

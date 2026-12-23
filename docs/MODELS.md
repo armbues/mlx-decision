@@ -448,7 +448,7 @@ their code.
 On the [accuracy benchmarks](BENCHMARKS.md#accuracy) GLiDE-9B is level
 with elephant-1 on entailment, ahead of Jev (ANLI round 3: 74.2%
 against 70.2%), close to Jev on science questions (OpenBookQA 95.6%)
-and third on sentiment levels (SST-5 60.1%), with well calibrated
+and second on sentiment levels (SST-5 60.1%), with well calibrated
 probabilities (calibration error 2.3 to 5.5); it is ahead of d3-flash,
 on the same backbone, on all five. Its model card does not name its
 training data. GLiDE-2B is level with the 9B on answer type and
@@ -466,7 +466,8 @@ code with the 9B, 4.8 times with the 2B and 7.1 times with the 0.8B.
 ## Base Labs
 
 Base Labs (Baseten) post-trained three Qwen3.5 models for decisions,
-with text and images, under the MIT licence; their makers serve them with
+with text and images; their changes are under the MIT licence, the Qwen3.5
+base under Apache-2.0, and both apply. Their makers serve them with
 [OneJev](https://github.com/OmniJev/OneJev)'s runtime, whose prompt
 mlx-decision uses. A request's prompt starts with the state, which the
 model reads once, its full-attention layers looking both ways over it;
