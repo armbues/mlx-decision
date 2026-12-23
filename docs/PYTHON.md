@@ -45,7 +45,7 @@ result = model.decide(
 )
 
 print(result.answers["department"].choice)      # technical
-print(result.answers["department"].confidence)  # 0.90
+print(result.answers["department"].confidence)  # 0.89
 print(result.answers["frustration"].score)      # 1.29 (expected level, 0-based)
 print(result.answers["is_urgent"].noul)         # 0.94 (probability of yes)
 print(result.to_wire())                         # the response body, as JSON data
