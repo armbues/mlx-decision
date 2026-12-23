@@ -175,7 +175,7 @@ suggests one by your Mac's memory.
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 18 GB (8-bit: 11 GB) | entailment and knowledge, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 8-bit: 33 GB | as elephant-1; not measured here beyond a check of its 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 5.0 GB (8-bit: 3.4 GB) | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
-| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 18 GB (read for throughput: 23 GB) | choices with up to 256 options, long texts (up to 131,072 tokens); reads the state with each question, or once for all of them; not on the benchmarks yet |
+| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 18 GB (read for throughput: 23 GB; 8-bit: 11 GB) | entailment, answer type and sentiment, though overconfident; choices with up to 256 options, long texts (up to 131,072 tokens); reads the state with each question, or once for all of them |
 | H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 9 GB up to 4,000 tokens, 23 GB at 114,250 | answer type, entailment and science questions, long states, images; calibrated, unsure answers read twice |
 | LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B) | 1.9B | text, images, many languages | 5.3 GB | small and fast, with pictures; answers depend on which questions are asked together; commercial use limited by its licence |
 | LiquidAI's [d1-3B](https://huggingface.co/LiquidAI/d1-3B) | 3B | text, many languages | 12 GB | small and fast, many questions on one state; commercial use limited by its licence |
@@ -212,6 +212,7 @@ AI's hosted model, for comparison.
 | GLiDE-2B | 87.8 | 79.4 | 56.2 | 85.8 | 54.5 |
 | elephant-1 | 89.6 | 75.9 | **74.5** | **96.8** | 53.9 |
 | joey-1 | 80.0 | 80.5 | 56.5 | 83.0 | 43.7 |
+| Nemotron 3.5 Decision | 92.4 | 79.2 | 69.8 | 92.6 | 59.4 |
 | H2O-Lightning-4B | 93.6 | 79.0 | 62.3 | 95.6 | 59.1 |
 | d1-2B | 88.2 | 80.7 | 52.2 | 86.2 | 56.3 |
 | d1-3B | 86.6 | 78.7 | 55.7 | 86.2 | 56.8 |
@@ -231,7 +232,9 @@ lists public decision data among its training data without naming the
 datasets). joey-1, its 2B sibling, is close to the best on offensive
 tweets and weaker on answer type and sentiment. GLiDE-9B, on d3-flash's
 backbone, is ahead of it on all five and level with elephant-1 on
-entailment (its model card does not name its training data). d1-2B, at
+entailment (its model card does not name its training data). Nemotron
+3.5 Decision, at 8B, is within half a point of Jev on answer type and
+entailment, but overconfident on entailment and sentiment. d1-2B, at
 1.9B, is level with d1-3B; d3.1-nano, also 2B, is the best of the 2B
 models on answer type, entailment and science questions. The
 small models are near chance on entailment and science questions, as

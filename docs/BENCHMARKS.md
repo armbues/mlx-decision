@@ -663,6 +663,10 @@ to 18 MP; at 0.5 MP and below small text was misread.
 
 ## Quantization
 
+The sizes in this section's tables count a GB as 2^30 bytes, so a folder
+is about 7% larger in the decimal GB that Finder and [MODELS.md](MODELS.md)
+show.
+
 clef-flash copies written by `convert`, on the 50 text requests of the
 parity set (139 questions), against the unquantized model:
 
@@ -738,6 +742,20 @@ elephant-1 in bf16 on 153 of the 166 questions; the other 13 are
 judgement calls (sentiment, adjacent levels, urgency, the language of
 a mixed thread). Making the copy took about 57 GB of memory, since the
 release's first weight file (49.8 GB) is read at once.
+
+Nemotron 3.5 Decision copies on its parity set (107 answered requests,
+338 questions, up to 24,336 tokens), read for accuracy on the M2 Ultra,
+against the release's code in bf16 on the same Mac; brackets as above.
+mlx-decision in bf16 is the first row:
+
+| Model | Disk | Peak memory | Mean / max probability difference | Changed answers |
+|---|---|---|---|---|
+| bf16 (as released) | 15.8 GB | 17.7 GB | 0.001 / 0.031 | 1 (0) |
+| 8-bit (`-q`) | 7.9 GB | 10.8 GB | 0.001 / 0.057 | 1 (0) |
+| uniform 4-bit (`-q --bits 4`) | 4.2 GB | 7.1 GB | 0.009 / 0.382 | 15 (11) |
+
+The one answer changed in bf16 and 8-bit is the same exact tie. The
+copies are not faster: the whole set took 16-17% longer than in bf16.
 
 H2O-Lightning v1.4.2 copies on its parity set (the 102 answered requests
 below, 276 questions), read two-way, against the release's code in bf16
@@ -898,8 +916,8 @@ probability.
   throughput 0.037, mean 0.0008; past 16,384 tokens within 0.015; one
   changed answer in each, an exact tie. The readings differ from each
   other far more than from the release: in its own answers they give
-  another top answer for 35 of 341 questions (median difference 0.016,
-  largest 0.79).
+  another top answer for 35 of 341 questions (a question's largest
+  difference is 0.016 at the median, 0.79 at most).
 - H2O-Lightning v1.4.2: 104 requests (the 97 above plus 7 of its own:
   empty instructions, empty option descriptions, images inside the
   state, five images, a yes/no question with `yes` / `no` option ids,
@@ -1010,21 +1028,22 @@ probability, lower is better), in percent; for SST-5 also the mean
 absolute error of the expected level, in levels. A `noul` answer counts
 as yes at a probability of 0.5 or more; a `score` answer's most likely
 level is its prediction. clef-flash, pplx-decider-flash-v1.3, d3-flash,
-d3.1-nano, GLiDE-9B, GLiDE-2B, elephant-1, joey-1, H2O-Lightning, d1-2B
-and d1-3B ran in bf16, Clef 27B and pplx v1.1 as 8-bit copies;
+d3.1-nano, GLiDE-9B, GLiDE-2B, elephant-1, joey-1, Nemotron,
+H2O-Lightning, d1-2B and d1-3B ran in bf16, Clef 27B and pplx v1.1 as 8-bit copies;
 H2O-Lightning is its release v2.0.2 on its default path (re-reads and
-calibration head). pplx-decider-flash-v1.3, d3.1-nano and H2O-Lightning
-v2.0 ran on an M2 Ultra, the others on the M5 Pro. Jev is TypeSafe AI's hosted model
+calibration head), Nemotron is read for accuracy, its default.
+pplx-decider-flash-v1.3, d3.1-nano, Nemotron and H2O-Lightning v2.0 ran
+on an M2 Ultra, the others on the M5 Pro. Jev is TypeSafe AI's hosted model
 (`typesafe/jev-1.14.0`, run on 2026-10-20), and its column needs a Jev
 account.
 
-| Benchmark | clef-flash | clef (8-bit) | pplx v1.1 (8-bit) | pplx-decider-flash-v1.3 | d3-flash | d3.1-nano | GLiDE-9B | GLiDE-2B | elephant-1 | joey-1 | H2O-Lightning-4B v2.0 | d1-2B | d1-3B | laya | laya-typed-decisions | laya-multilingual | Julia-1 | Jev |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| TREC | 96.8 / 95.5 / 4.5 | 96.4 / 94.5 / 2.8 | 94.0 / 93.7 / 3.3 | 94.6 / 93.3 / 2.5 | 85.8 / 87.3 / 3.5 | 89.0 / 89.0 / 6.4 | 87.4 / 88.3 / 2.5 | 87.8 / 88.9 / 3.3 | 89.6 / 89.3 / 3.3 | 80.0 / 73.4 / 16.3 | 93.6 / 92.6 / 2.6 | 88.2 / 87.9 / 5.9 | 86.6 / 86.8 / 5.5 | 79.0 / 76.9 / 2.9 | 78.8 / 77.2 / 14.3 | 89.8 / 87.2 / 4.0 | 16.0 / 14.0 / 63.1 | 92.8 / 92.6 / 3.6 |
-| TweetEval Offensive | 84.0 / 78.1 / 9.5 | 84.8 / 81.0 / 8.0 | 84.9 / 79.6 / 4.0 | 84.3 / 77.8 / 2.8 | 83.8 / 77.7 / 3.6 | 84.1 / 78.2 / 4.3 | 85.1 / 80.9 / 2.3 | 85.2 / 79.4 / 7.7 | 82.4 / 75.9 / 5.0 | 85.6 / 80.5 / 2.7 | 84.7 / 79.0 / 5.0 | 84.9 / 80.7 / 3.5 | 83.1 / 78.7 / 5.3 | 77.8 / 61.9 / 7.7 | 80.1 / 68.4 / 7.3 | 79.2 / 71.9 / 4.1 | 38.8 / 37.9 / 43.0 | 80.0 / 77.3 / 4.0 |
-| ANLI round 3 | 50.8 / 50.5 / 20.7 | 55.2 / 54.7 / 16.8 | 66.8 / 67.0 / 9.4 | 60.6 / 60.8 / 14.6 | 64.3 / 64.5 / 11.4 | 58.5 / 58.6 / 15.9 | 74.2 / 74.3 / 3.1 | 56.2 / 56.1 / 20.2 | 74.5 / 74.4 / 5.9 | 56.5 / 56.2 / 17.7 | 62.3 / 62.5 / 7.8 | 52.2 / 52.4 / 12.5 | 55.7 / 55.8 / 16.6 | 39.5 / 39.4 / 42.0 | 38.5 / 37.8 / 32.2 | 35.5 / 35.3 / 50.8 | 33.2 / 31.3 / 51.3 | 70.2 / 70.5 / 11.2 |
-| OpenBookQA | 95.4 / 95.4 / 3.8 | 95.4 / 95.4 / 2.9 | 96.8 / 96.7 / 1.4 | 94.4 / 94.3 / 2.4 | 95.2 / 95.2 / 2.4 | 89.0 / 88.8 / 3.3 | 95.6 / 95.6 / 4.7 | 85.8 / 85.7 / 2.3 | 96.8 / 96.8 / 1.7 | 83.0 / 82.9 / 3.3 | 95.6 / 95.6 / 3.5 | 86.2 / 86.3 / 6.6 | 86.2 / 85.9 / 4.5 | 39.2 / 38.3 / 11.5 | 41.4 / 40.9 / 3.2 | 29.2 / 28.8 / 19.8 | 33.2 / 32.8 / 48.2 | 96.0 / 95.9 / 2.3 |
-| SST-5 | 57.6 / 55.1 / 10.9 / 0.51 | 57.6 / 53.3 / 3.5 / 0.51 | 58.0 / 52.9 / 5.2 / 0.47 | 61.7 / 60.2 / 6.0 / 0.47 | 57.2 / 52.4 / 2.5 / 0.50 | 51.4 / 50.7 / 3.1 / 0.59 | 60.1 / 56.3 / 5.5 / 0.47 | 54.5 / 50.1 / 11.0 / 0.54 | 53.9 / 51.2 / 10.0 / 0.52 | 43.7 / 43.9 / 5.8 / 0.67 | 59.1 / 56.2 / 3.3 / 0.48 | 56.3 / 52.8 / 2.3 / 0.54 | 56.8 / 54.3 / 1.6 / 0.54 | 35.1 / 27.6 / 31.2 / 0.99 | 44.3 / 38.4 / 7.0 / 0.68 | 27.7 / 16.8 / 58.4 / 1.40 | 36.7 / 32.2 / 41.7 / 0.82 | 57.2 / 55.1 / 16.2 / 0.50 |
+| Benchmark | clef-flash | clef (8-bit) | pplx v1.1 (8-bit) | pplx-decider-flash-v1.3 | d3-flash | d3.1-nano | GLiDE-9B | GLiDE-2B | elephant-1 | joey-1 | Nemotron 3.5 Decision | H2O-Lightning-4B v2.0 | d1-2B | d1-3B | laya | laya-typed-decisions | laya-multilingual | Julia-1 | Jev |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| TREC | 96.8 / 95.5 / 4.5 | 96.4 / 94.5 / 2.8 | 94.0 / 93.7 / 3.3 | 94.6 / 93.3 / 2.5 | 85.8 / 87.3 / 3.5 | 89.0 / 89.0 / 6.4 | 87.4 / 88.3 / 2.5 | 87.8 / 88.9 / 3.3 | 89.6 / 89.3 / 3.3 | 80.0 / 73.4 / 16.3 | 92.4 / 92.5 / 5.0 | 93.6 / 92.6 / 2.6 | 88.2 / 87.9 / 5.9 | 86.6 / 86.8 / 5.5 | 79.0 / 76.9 / 2.9 | 78.8 / 77.2 / 14.3 | 89.8 / 87.2 / 4.0 | 16.0 / 14.0 / 63.1 | 92.8 / 92.6 / 3.6 |
+| TweetEval Offensive | 84.0 / 78.1 / 9.5 | 84.8 / 81.0 / 8.0 | 84.9 / 79.6 / 4.0 | 84.3 / 77.8 / 2.8 | 83.8 / 77.7 / 3.6 | 84.1 / 78.2 / 4.3 | 85.1 / 80.9 / 2.3 | 85.2 / 79.4 / 7.7 | 82.4 / 75.9 / 5.0 | 85.6 / 80.5 / 2.7 | 84.9 / 79.2 / 9.5 | 84.7 / 79.0 / 5.0 | 84.9 / 80.7 / 3.5 | 83.1 / 78.7 / 5.3 | 77.8 / 61.9 / 7.7 | 80.1 / 68.4 / 7.3 | 79.2 / 71.9 / 4.1 | 38.8 / 37.9 / 43.0 | 80.0 / 77.3 / 4.0 |
+| ANLI round 3 | 50.8 / 50.5 / 20.7 | 55.2 / 54.7 / 16.8 | 66.8 / 67.0 / 9.4 | 60.6 / 60.8 / 14.6 | 64.3 / 64.5 / 11.4 | 58.5 / 58.6 / 15.9 | 74.2 / 74.3 / 3.1 | 56.2 / 56.1 / 20.2 | 74.5 / 74.4 / 5.9 | 56.5 / 56.2 / 17.7 | 69.8 / 70.1 / 21.6 | 62.3 / 62.5 / 7.8 | 52.2 / 52.4 / 12.5 | 55.7 / 55.8 / 16.6 | 39.5 / 39.4 / 42.0 | 38.5 / 37.8 / 32.2 | 35.5 / 35.3 / 50.8 | 33.2 / 31.3 / 51.3 | 70.2 / 70.5 / 11.2 |
+| OpenBookQA | 95.4 / 95.4 / 3.8 | 95.4 / 95.4 / 2.9 | 96.8 / 96.7 / 1.4 | 94.4 / 94.3 / 2.4 | 95.2 / 95.2 / 2.4 | 89.0 / 88.8 / 3.3 | 95.6 / 95.6 / 4.7 | 85.8 / 85.7 / 2.3 | 96.8 / 96.8 / 1.7 | 83.0 / 82.9 / 3.3 | 92.6 / 92.5 / 4.5 | 95.6 / 95.6 / 3.5 | 86.2 / 86.3 / 6.6 | 86.2 / 85.9 / 4.5 | 39.2 / 38.3 / 11.5 | 41.4 / 40.9 / 3.2 | 29.2 / 28.8 / 19.8 | 33.2 / 32.8 / 48.2 | 96.0 / 95.9 / 2.3 |
+| SST-5 | 57.6 / 55.1 / 10.9 / 0.51 | 57.6 / 53.3 / 3.5 / 0.51 | 58.0 / 52.9 / 5.2 / 0.47 | 61.7 / 60.2 / 6.0 / 0.47 | 57.2 / 52.4 / 2.5 / 0.50 | 51.4 / 50.7 / 3.1 / 0.59 | 60.1 / 56.3 / 5.5 / 0.47 | 54.5 / 50.1 / 11.0 / 0.54 | 53.9 / 51.2 / 10.0 / 0.52 | 43.7 / 43.9 / 5.8 / 0.67 | 59.4 / 56.4 / 19.4 / 0.48 | 59.1 / 56.2 / 3.3 / 0.48 | 56.3 / 52.8 / 2.3 / 0.54 | 56.8 / 54.3 / 1.6 / 0.54 | 35.1 / 27.6 / 31.2 / 0.99 | 44.3 / 38.4 / 7.0 / 0.68 | 27.7 / 16.8 / 58.4 / 1.40 | 36.7 / 32.2 / 41.7 / 0.82 | 57.2 / 55.1 / 16.2 / 0.50 |
 
 Notes:
 - No model refused an example or had its input cut: every state fits
@@ -1087,6 +1106,21 @@ Notes:
   against 52.2) and behind on TREC (80.0 against 88.2, with a
   calibration error of 16.3), OpenBookQA (83.0 against 86.2) and SST-5
   (43.7 against 56.3).
+- Nemotron 3.5 Decision, at 8B, is close to Jev on ANLI round 3 (69.8
+  against 70.2; of the local models only elephant-1 and GLiDE-9B are
+  ahead) and on TREC (92.4 against 92.8), third on SST-5 (59.4) and
+  behind the 9B models on OpenBookQA (92.6). It is overconfident: on
+  ANLI round 3 its top answer gets a probability of 0.91 on average and
+  is right 70% of the time (calibration error 21.6), on SST-5 0.79 and
+  59% (19.4), the highest errors of the LLM-based models here. If you
+  act on its probabilities, fit a
+  [calibration](TRAINING.md#kinds) on your own examples.
+- Nemotron read for throughput scores 90.0 on TREC, 84.7 on Offensive
+  (macro-F1 79.1), 69.8 on ANLI round 3, 91.8 on OpenBookQA and 58.4 on
+  SST-5: level on offensive language and entailment, 0.8 to 2.4 points
+  lower on the others, and about as overconfident (21.4 on ANLI round 3,
+  17.4 on SST-5). Each example asks one question, where that reading
+  saves no time.
 - About 28% of the Offensive tweets are offensive. Laya marks too few of
   them (laya: 65 of 860), Julia too many (726 of 860). On TREC, Julia
   answers 453 of 500 questions with its first two options.
@@ -1096,7 +1130,8 @@ Notes:
   elephant-1 19, clef-flash 22,
   pplx v1.1 (8-bit) 44,
   Clef 27B (8-bit) 74. On the M2 Ultra: d3.1-nano 7,
-  pplx-decider-flash-v1.3 11, H2O-Lightning v2.0 18 (its re-reads).
+  pplx-decider-flash-v1.3 11, H2O-Lightning v2.0 18 (its re-reads),
+  Nemotron 27 (34 read for throughput).
 
 d3's smaller sizes, in bf16 as released, beside d3-flash (same metrics;
 whole suite in 6 minutes for d3-mini, 3 for d3-nano, 1.3 for d3-lite,

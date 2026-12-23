@@ -24,7 +24,7 @@ memory it needs. The README has a short version of this table.
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 16,384 tokens per question (up to 262,144) | 18 GB (8-bit: 11 GB) | 0.29 s | - | entailment and science questions, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 16,384 tokens per question (up to 262,144) | 8-bit: 33 GB | - | - | as elephant-1; checked only as an 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 16,384 tokens per question (up to 262,144) | 5.0 GB (8-bit: 3.4 GB) | 0.07 s | - | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
-| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 32,768 tokens per question (up to 131,072) | 18 GB (read for throughput: 23 GB) | 0.44 s (M2 Ultra) | - | up to 256 options; reads the state with each question or once for all of them; not on the benchmarks yet |
+| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 32,768 tokens per question (up to 131,072) | 18 GB (read for throughput: 23 GB; 8-bit: 11 GB) | 0.44 s (M2 Ultra) | - | entailment, answer type, sentiment, though overconfident; up to 256 options; reads the state with each question or once for all of them |
 | H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 131,072 tokens per question | 9 GB up to 4,000 tokens, 23 GB at 114,250 | 0.61 s (M2 Ultra) | - | answer type, entailment, science questions, images, long states; calibrated, unsure answers read twice |
 | LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B) | 1.9B | text, images, many languages | 32,768 tokens per set of 16 questions (up to 128,000) | 5.3 GB | 0.04 s | 1.4x | small and fast, images; answers depend on which questions are asked together; commercial use limited by its licence |
 | LiquidAI's [d1-3B](https://huggingface.co/LiquidAI/d1-3B) | 3B | text, many languages | 32,768 tokens per question | 12 GB | 0.06 s | 1.1x | small and fast, many questions on one state; commercial use limited by its licence |
@@ -72,7 +72,8 @@ By your Mac's memory, among the models measured on the
   round 3: 74.5% against clef-flash's 50.8%, ahead of Jev) and for
   science questions (OpenBookQA 96.8%), with images too; GLiDE-9B,
   level with it on entailment (74.2%) and better calibrated, for text;
-  d3-flash next (64.3%).
+  Nemotron 3.5 Decision next (69.8%, text only, overconfident), then
+  d3-flash (64.3%).
 - **48 GB or more**: an 8-bit copy of Clef 27B (a little ahead of
   clef-flash on entailment and calibration) or of pplx-decider-v1.3
   (not measured yet; its v1.1 was close to Jev on entailment).
@@ -566,8 +567,11 @@ The release reads a request in one of two ways, and so does mlx-decision
 In both, a question never sees the others, so its answer does not depend
 on what else is asked. The two readings do answer differently: in the
 release's own answers they give another top answer for 35 of the 341
-questions of the test set (the median difference in probability is
-0.016, the largest 0.79). For one question keep accuracy: throughput is no
+questions of the test set (a question's largest difference
+in probability is 0.016 at the median, 0.79 at most). On the [benchmarks](BENCHMARKS.md#accuracy),
+with one question per request, throughput is level on entailment and
+offensive language and 0.8 to 2.4 points lower on answer type, science
+questions and sentiment. For one question keep accuracy: throughput is no
 faster there. With more questions throughput gains with the state's
 length: on an M2 Ultra five questions take 1.1 s instead of 2.4 s about
 250 tokens, 5.8 s instead of 24.6 s about 4,000 and 110 s instead of
@@ -589,13 +593,16 @@ about 15,000 and 107 s about 29,450 (M2 Ultra).
 | Copy | Disk | The fit check needs |
 |---|---|---|
 | bf16 (as released) | 17.0 GB | 18.7 GB: 32 GB Macs and up |
-| 8-bit | about 8.5 GB | about 9.4 GB: 16 GB Macs and up |
-| 4-bit | about 4.5 GB | about 5 GB: 16 GB Macs and up |
+| 8-bit | 8.5 GB | 9.3 GB: 16 GB Macs and up |
+| 4-bit | 4.5 GB | 4.9 GB: 16 GB Macs and up |
 
-The copies' sizes are calculated from the weights. In bf16 the model
-peaked at 16.1 GB on short messages; with states up to 29,450 tokens at
+Prefer the 8-bit copy: against the release's code on the test set it
+changed one of 338 answers, an exact tie, where 4-bit changed 15, 11 of
+them clear ones ([Quantization](BENCHMARKS.md#quantization)). In bf16 the
+model peaked at 16.1 GB on short messages; with states up to 29,450 tokens at
 18.4 GB read for accuracy and 22.5 GB for throughput, which keeps the
-state's keys and values for all layers.
+state's keys and values for all layers: about 4 GB at that length, which
+comes on top of a quantized copy's memory too.
 [`convert`](CLI.md#quantizing-convert) and `download --bits` write the
 copies; the answer codes' rows of the LM head (all the readout uses of
 it) stay in float32 and the rest of the head is left out, 1.1 GB in

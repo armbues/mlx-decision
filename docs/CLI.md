@@ -308,8 +308,11 @@ copies too.
 Nemotron takes all of these, mixed precision included. Of its LM head a
 copy keeps only the answer codes' rows, in float32, so even an
 unquantized copy is 1.1 GB smaller than the release (about 15.9 GB
-against 17.0 GB); 8-bit takes about 8.5 GB and uniform 4-bit about
-4.5 GB, calculated from the weights. NVIDIA's own 4-bit copy (NVFP4) is
+against 17.0 GB); 8-bit takes 8.5 GB and uniform 4-bit 4.5 GB. Against
+the release's code on its test set (read for accuracy, 338 questions),
+the 8-bit copy changed 1 answer, an exact tie (largest difference
+0.057); uniform 4-bit 15, 11 of them clear ones (0.38): prefer 8-bit.
+NVIDIA's own 4-bit copy (NVFP4) is
 refused: convert the BF16 release instead.
 
 H2O-Lightning takes all of these, mixed precision included (about 4

@@ -89,7 +89,11 @@ All notable changes to this project are documented here. The format follows
   throughput (mean 0.0007 and 0.0008, 338 questions, one exact tie
   changed in each). On an M2 Ultra five questions about a 4,000-token
   state take 24.6 s read for accuracy and 5.8 s for throughput; one takes
-  about 5 s in both.
+  about 5 s in both. On the five benchmarks it is close to Jev on answer
+  type (TREC 92.4%) and entailment (ANLI round 3 69.8%), but
+  overconfident; read for throughput it is level or up to 2.4 points
+  lower. The 8-bit copy (8.5 GB) changed one of the 338 answers, an
+  exact tie, the 4-bit copy 15.
 - `--reading` on `training fit` and `training eval`, for Nemotron and
   H2O-Lightning v1.4: a fit can be made in the reading that is not the
   model's default, and is served in it.
