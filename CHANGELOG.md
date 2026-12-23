@@ -61,8 +61,9 @@ All notable changes to this project are documented here. The format follows
   the release's "I don't know" rule, off by default. `training fit`
   refuses v2.0 (its head was fitted on the released model); `convert`
   keeps the head's files. Checked against the release's code on small
-  random models (every read within 0.000004), not yet on its released
-  weights. On the five benchmarks it is ahead of v1.4.2 on answer
+  random models (every read within 0.000004) and in bf16 on its released
+  weights (within 0.043, mean 0.0015, 293 questions, two near ties
+  changed). On the five benchmarks it is ahead of v1.4.2 on answer
   type, entailment (with less than half the calibration error) and
   science questions (TREC 93.6%, ANLI round 3 62.3%, OpenBookQA 95.6%),
   and 2.3 points behind on sentiment.
@@ -86,7 +87,9 @@ All notable changes to this project are documented here. The format follows
   the release's code for every question of the test set; in bf16 it is
   within 0.031 of that code run in bf16 read for accuracy and 0.037 for
   throughput (mean 0.0007 and 0.0008, 338 questions, one exact tie
-  changed in each).
+  changed in each). On an M2 Ultra five questions about a 4,000-token
+  state take 24.6 s read for accuracy and 5.8 s for throughput; one takes
+  about 5 s in both.
 - `--reading` on `training fit` and `training eval`, for Nemotron and
   H2O-Lightning v1.4: a fit can be made in the reading that is not the
   model's default, and is served in it.
@@ -95,6 +98,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `benchmark` without `--lengths` goes no further than 29,450 tokens. The
+  length it adds near a model's limit was 90% of the limit, which for a
+  limit of 131,072 tokens would have run for hours. GLiDE's longest
+  default length was 36,000.
 - `training fit --method lora` clips each step's gradients to norm 1, as
   the head fit and the fine-tune do, so one unusual batch does not throw
   the training off. A new LoRA fit differs slightly from one made before

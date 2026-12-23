@@ -124,6 +124,9 @@ def test_training_lowers_the_loss_and_keeps_the_best_epoch(tmp_path, base, quick
     steps = []
     trained = head_fit.train(
         backend, store, items[:8], items[8:], epochs=4,
+        # The dev loss is flat from the second epoch on: which epoch is worse
+        # than the best, and would end the run, differs between chips.
+        early_stop=False,
         on_step=lambda step, total, loss: steps.append((step, total)),
     )  # fmt: skip
     assert steps[-1] == (8, 8)

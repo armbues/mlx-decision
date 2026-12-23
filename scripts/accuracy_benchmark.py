@@ -3,7 +3,7 @@
 usage:
   python scripts/accuracy_benchmark.py local --datasets DIR --model MODEL --out FILE
       [--suite coverage|classic|typed-decisions] [--benchmarks NAME,...] [--samples N]
-      [--via systemone|openai]
+      [--via systemone|openai] [--reading READING]
   python scripts/accuracy_benchmark.py report RESULTS [RESULTS ...]
 
 Three suites of benchmarks:
@@ -415,6 +415,7 @@ def start_results(args, model, names: list[str]) -> dict:
     # Kept only when not the default, so earlier results files resume as before.
     via = getattr(args, "via", "systemone")
     key["via"] = None if via == "systemone" else via
+    key["reading"] = getattr(args, "reading", None)
     if args.out.exists():
         results = json.loads(args.out.read_text())
         found = {k: results.get(k) for k in key}
@@ -597,7 +598,8 @@ def local(args) -> None:
     names = benchmark_names(args)
     if args.via != "systemone" and args.suite in CASE_SUITES:
         raise SystemExit("--via takes the coverage and classic suites (one question per example)")
-    model = mlx_decision.load(args.model)
+    options = {"reading": args.reading} if args.reading else {}
+    model = mlx_decision.load(args.model, **options)
     results = start_results(args, model, names)
     try:
         for name, examples in build(args.datasets, args.samples, args.suite, names).items():
@@ -654,8 +656,8 @@ def case_report(paths: list[str], runs: list[dict], as_json: bool):
     for path, run in zip(paths, runs, strict=True):
         for name, records in run["benchmarks"].items():
             if records:
-                table.append({"model": run["model"], "file": path, "benchmark": name,
-                              "metrics": case_metrics(records)})  # fmt: skip
+                table.append({"model": run["model"], "label": label(run), "file": path,
+                              "benchmark": name, "metrics": case_metrics(records)})  # fmt: skip
     if as_json:
         return table
     types = sorted({t for row in table for t in row["metrics"]["by_type"]})
@@ -675,7 +677,7 @@ def case_report(paths: list[str], runs: list[dict], as_json: bool):
             f"{m['by_type'][t]['accuracy']:.3f}" if t in m["by_type"] else "-" for t in types
         ]
         lines.append(
-            f"| {row['model']} | {fraction(m)} | "
+            f"| {row['label']} | {fraction(m)} | "
             + " | ".join(by_type)
             + f" | {', '.join(count)} |"
         )
@@ -683,7 +685,7 @@ def case_report(paths: list[str], runs: list[dict], as_json: bool):
     for row in table:
         flow = row["metrics"]["by_workflow"]
         lines.append(
-            f"| {row['model']} | "
+            f"| {row['label']} | "
             + " | ".join(f"{flow[w]['accuracy']:.3f}" if w in flow else "-" for w in flows)
             + " |"
         )
@@ -691,7 +693,9 @@ def case_report(paths: list[str], runs: list[dict], as_json: bool):
 
 
 def label(run: dict) -> str:
-    return f"{run['model']} ({run['via']})" if run.get("via") else run["model"]
+    """The run's model, with what is not its default: how it was asked, its reading."""
+    marks = [run[key] for key in ("via", "reading") if run.get(key)]
+    return f"{run['model']} ({', '.join(marks)})" if marks else run["model"]
 
 
 def example_report(paths: list[str], runs: list[dict], as_json: bool):
@@ -702,6 +706,7 @@ def example_report(paths: list[str], runs: list[dict], as_json: bool):
         {
             "model": run["model"],
             "via": run.get("via") or "systemone",
+            "reading": run.get("reading"),
             "file": path,
             "benchmarks": {
                 name: "n/a"
@@ -768,6 +773,11 @@ def main() -> None:
     local_parser.add_argument("--out", type=Path, required=True, help="results file (JSON)")
     local_parser.add_argument(
         "--via", choices=VIA, default="systemone", help="how each example is sent (see above)"
+    )
+    local_parser.add_argument(
+        "--reading",
+        help="how the model reads a prompt, for a family with a choice (Nemotron: accuracy, "
+        "throughput; H2O-Lightning from v1.4: two-way, one-way; default: the model's)",
     )
     report_parser = commands.add_parser("report", help="Markdown table of result files")
     report_parser.add_argument("results", nargs="+", help="result files from local")

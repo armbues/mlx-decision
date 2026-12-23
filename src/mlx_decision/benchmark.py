@@ -37,6 +37,10 @@ FILLER = (
     "had not changed since Tuesday and that support had not answered yet. "
 )
 DEFAULT_LENGTHS = (250, 1000, 4000, 15000)
+# The longest length added near a model's limit (90% of 32,768 tokens). The time
+# grows faster than the length: near H2O-Lightning v2.0's 131,072 tokens the
+# default grid would run for hours.
+LONGEST_LENGTH = 29450
 DEFAULT_QUESTIONS = (1, 5, 20)
 
 
@@ -100,9 +104,10 @@ def default_lengths(limit: int | None, state_limit: int | None = None) -> tuple[
     """The default state lengths that fit the model's input limit.
 
     When those all stay below half the limit (Laya's 512 or 1,024 tokens), a
-    length near the limit is added, so that the longest inputs are measured.
+    length near the limit is added, so that long inputs are measured too, at
+    most ``LONGEST_LENGTH``.
     A model that cuts states to fewer tokens than its input limit
-    (H2O-Lightning's 32,000) is measured up to that cut instead.
+    (H2O-Lightning v1.2.3's 32,000) is measured up to that cut instead.
     """
     if state_limit is not None:
         limit = state_limit if limit is None else min(limit, state_limit)
@@ -110,7 +115,7 @@ def default_lengths(limit: int | None, state_limit: int | None = None) -> tuple[
         return DEFAULT_LENGTHS
     lengths = [length for length in DEFAULT_LENGTHS if length < limit]
     if not lengths or lengths[-1] < limit / 2:
-        lengths.append(int(limit * 0.9) // 50 * 50)
+        lengths.append(min(int(limit * 0.9) // 50 * 50, LONGEST_LENGTH))
     return tuple(lengths)
 
 

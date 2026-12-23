@@ -104,6 +104,40 @@ def test_start_results_refuses_other_results(tmp_path: Path):
     assert ab.start_results(args, model, ["trec"])["model"] == "fake"
     with pytest.raises(SystemExit, match="holds other results"):
         ab.start_results(SimpleNamespace(suite="coverage", samples=50, out=out), model, ["trec"])
+    args.reading = "throughput"  # another reading's answers are other results
+    with pytest.raises(SystemExit, match="holds other results"):
+        ab.start_results(args, model, ["trec"])
+
+
+def test_a_run_in_a_named_reading_is_labelled(tmp_path: Path, monkeypatch, capsys):
+    from tiny_models import write_nemotron
+
+    folder = write_nemotron(tmp_path / "nemotron-tiny")
+    question = {"type": "noul", "instructions": "Is it urgent?"}
+    rows = [
+        {"id": f"b:{i}", "state": f"text {i}", "questions": {"q": question}, "gold": "true"}
+        for i in range(3)
+    ]
+    monkeypatch.setattr(ab, "build", lambda *_: {"offensive": rows})
+    files = [str(tmp_path / "default.json"), str(tmp_path / "throughput.json")]
+    for reading, out in zip((None, "throughput"), files, strict=True):
+        ab.local(
+            SimpleNamespace(
+                suite="coverage",
+                samples=None,
+                benchmarks="offensive",
+                datasets=tmp_path,
+                via="systemone",
+                model=str(folder),
+                reading=reading,
+                out=Path(out),
+            )
+        )
+    runs = [json.loads(Path(f).read_text()) for f in files]
+    assert [run["reading"] for run in runs] == [None, "throughput"]
+    ab.report(SimpleNamespace(results=files, json=False))
+    head = capsys.readouterr().out.splitlines()[0]
+    assert "| nemotron-tiny: acc" in head and "| nemotron-tiny (throughput): acc" in head
 
 
 # typed-decisions: whole cases, scored as the benchmark's board scores them.

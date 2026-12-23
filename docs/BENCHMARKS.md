@@ -4,8 +4,8 @@ The full measurements behind the numbers in the README. All were taken on an
 Apple M5 Pro (20-core GPU) with 64 GB, macOS 26, torch 2.14.1 and
 transformers 5.18.0 for the PyTorch side, except Clef 27B in bf16, which
 needs more memory and ran on an Apple M2 Ultra with 192 GB (macOS 26.7,
-torch 2.14.1, transformers 5.19.0), and the latency of pplx flash v1.3
-and d3.1-nano, also measured there. Times are medians per request,
+torch 2.14.1, transformers 5.19.0), and the latency of pplx flash v1.3,
+d3.1-nano, Nemotron and H2O-Lightning v2.0, also measured there. Times are medians per request,
 end to end from the request to the probabilities (input encoding and image
 preprocessing included), after a warm-up.
 
@@ -358,8 +358,9 @@ little, and input tokens count the state once:
 | 29,450 | 5 | 29,922 | 10.2 s |
 | Peak memory | | | 6.3 GB |
 
-GLiDE in bf16, the same way (`--question-counts 1,5 --repeats 3`; the
-longest length, 36,000, is 90% of the default 40,000-token limit). Each
+GLiDE in bf16, the same way (`--lengths 250,1000,4000,15000,36000
+--question-counts 1,5 --repeats 3`; the
+longest length is 90% of the default 40,000-token limit). Each
 question is its own pass, as for d3; the 9B runs 12 of its 32 layers
 twice, so it takes about 1.4 times as long as d3-flash:
 
@@ -414,6 +415,58 @@ joey-1 the same way:
 
 joey-1 is about four times as fast as elephant-1; its 8-bit copy is
 11-18% slower.
+
+Nemotron 3.5 Decision in bf16, on the M2 Ultra, in both readings
+(`--reading accuracy` and `throughput`, `--question-counts 1,5
+--repeats 3`; the times are not comparable with the M5 Pro's). For
+accuracy, the default, each question reads the whole state again; for
+throughput the state is read once per request, so the input tokens count
+it once:
+
+| State tokens | Questions | Input tokens, accuracy | accuracy | Input tokens, throughput | throughput |
+|---|---|---|---|---|---|
+| 250 | 1 | 379 | 0.439 s | 379 | 0.565 s |
+| 250 | 5 | 2,008 | 2.40 s | 788 | 1.10 s |
+| 1,000 | 1 | 1,128 | 1.23 s | 1,128 | 1.38 s |
+| 1,000 | 5 | 5,753 | 6.36 s | 1,537 | 1.92 s |
+| 4,000 | 1 | 4,127 | 4.90 s | 4,127 | 5.16 s |
+| 4,000 | 5 | 20,748 | 24.6 s | 4,536 | 5.78 s |
+| 15,000 | 1 | 15,123 | 30.1 s | 15,123 | 30.1 s |
+| 15,000 | 5 | 75,728 | 150 s | 15,532 | 31.6 s |
+| 29,450 | 1 | 29,566 | 107 s | 29,566 | 107 s |
+| 29,450 | 5 | 147,943 | 534 s | 29,975 | 110 s |
+| Peak memory | | | 18.4 GB | | 22.5 GB |
+
+Five questions take five times as long as one for accuracy and at most
+twice as long for throughput, 2% longer on the longest state. One
+question gains nothing from throughput: it is about 30% slower on the
+shortest state and the same from 15,000 tokens on. Every layer attends
+over the whole input, so long states cost more than their length: about
+840 tokens per second at 4,000 tokens, 500 at 15,000 and 280 at 29,450.
+
+H2O-Lightning v2.0 in bf16, on the M2 Ultra, read two-way, its default
+(`--lengths 250,1000,4000,15000,114250 --question-counts 1,5 --repeats
+3`; the longest length is 90% of the longest state it reads whole). Each
+question reads the whole state again; the input tokens count the state once, as the release reports
+them, and leave out the re-reads:
+
+| State tokens | Questions | Input tokens | bf16 two-way |
+|---|---|---|---|
+| 250 | 1 | 328 | 0.608 s |
+| 250 | 5 | 493 | 1.93 s |
+| 1,000 | 1 | 1,077 | 1.79 s |
+| 1,000 | 5 | 1,242 | 5.48 s |
+| 4,000 | 1 | 4,076 | 2.29 s |
+| 4,000 | 5 | 4,241 | 11.5 s |
+| 15,000 | 1 | 15,072 | 9.94 s |
+| 15,000 | 5 | 15,237 | 49.9 s |
+| 114,250 | 1 | 114,279 | 246 s |
+| 114,250 | 5 | 114,444 | 1,226 s |
+| Peak memory | | | 23.1 GB |
+
+Up to 2,000 input tokens an unsure answer is read a second time with the
+input given twice, which is why one question takes 1.8 s at 1,000 tokens
+and only 2.3 s at 4,000. States up to 4,000 tokens peaked at 9.1 GB.
 
 H2O-Lightning v1.4.2 in bf16, read two-way, its default (`--reading
 two-way --question-counts 1,5`). Each question is its own sequence and
@@ -532,7 +585,10 @@ Throughput: clef-flash about 1,550-1,850 tokens per second, Clef 27B
 (8-bit) about 360-400, pplx about 370-460 (8-bit) and 380-420 (4-bit),
 pplx flash v1.3 about 1,230-1,780 (bf16) and 1,030-1,470 (8-bit) and
 d3.1-nano about 2,500-4,100 (bf16; the questions share the state) on
-the M2 Ultra,
+the M2 Ultra, there too Nemotron about 840-920 up to 4,000-token states
+and 280 at 29,450 (bf16, accuracy) and H2O-Lightning v2.0 about
+1,500-1,800 for one question of 4,000 to 15,000 tokens and 470 at
+114,250 (bf16),
 d3-flash about 1,150-1,800 (bf16) and 1,050-1,450 (8-bit), d3-mini
 about 1,600-2,800,
 elephant-1 about 1,200-1,750 and joey-1 about 4,900-7,600 (bf16; the
@@ -873,7 +929,12 @@ probability.
   tokens are the same for every request, the same 2 are refused, and
   every read, re-read, head input and answer of the 106 requests read
   on the CPU is within 0.000004 (151 text and 41 image re-reads, 191
-  answers through the head). Not yet compared on the released weights.
+  answers through the head). On the released weights in bf16 on MPS, on
+  the M2 Ultra, 116 requests with 293 questions, the same ones read
+  again on both sides: largest difference 0.043 (an image question),
+  mean 0.0015, two changed answers, both near ties (top two within
+  0.05). Yes/no answers are compared before the floor, which hides
+  differences.
 - d1-2B: 118 requests (the 63 of the set above, 13 with pictures; the 34
   text requests below; 21 of its own: 16, 17 and 33 questions, the same
   questions in two orders, 26 / 27 / 54 / 255 options, single-letter and
@@ -1080,10 +1141,10 @@ most tweets offensive. Each model matches its own
 reference code token for token on a fixed test set, with probabilities
 within 0.035 (clef-flash), 0.031 (clef), 0.038 (d3-flash), 0.018
 (d3.1-nano), 0.018 (GLiDE-9B), 0.039 (GLiDE-2B), 0.039 (elephant-1),
-0.010 (joey-1), 0.031 (H2O-Lightning v1.4.2), 0.035 (d1-2B), 0.030
-(d1-3B), 0.004 (Laya), 0.018 (Julia) and 0.082
-(pplx-decider-flash-v1.3, on requests up to 4,096 tokens); pplx v1.1,
-the 27B v1.2 and v1.3 and H2O-Lightning v2.0 were compared on small
+0.010 (joey-1), 0.043 (H2O-Lightning v2.0), 0.031 (v1.4.2), 0.035
+(d1-2B), 0.030 (d1-3B), 0.004 (Laya), 0.018 (Julia) and 0.082
+(pplx-decider-flash-v1.3, on requests up to 4,096 tokens); pplx v1.1
+and the 27B v1.2 and v1.3 were compared on small
 random models in their layouts (within 0.00001), not on the full
 weights. The pplx 27B v1.2 and v1.3 are not in the table yet.
 

@@ -286,6 +286,7 @@ def test_family_lines():
 
     assert family_line(get_family("d3")) == "7 models, 1.2-52.2 GB"
     assert family_line(get_family("h2o")) == "h2oai/h2o-lightning-4b, 9.3 GB"
+    assert family_line(get_family("nemotron")) == "1 model, 17.0 GB"  # a long repo id
     assert family_line(get_family("laya")) == "3 models, 678-846 MB"
     assert size_range(["843 MB", "1.2 GB"]) == "843 MB-1.2 GB"
     assert all(f.listing for f in families() if f.known_models)

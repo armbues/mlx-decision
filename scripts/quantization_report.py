@@ -31,11 +31,15 @@ refuses left out). GLiDE: ``--reference
 tests/parity/glide/reference-9b-bf16.json`` (or ``-0.8b``, ``-2b``; the text
 parity set, the marker set and GLiDE's own; what the release refuses left out,
 and the request with null instructions, which the release renders otherwise).
+Nemotron: ``--reference tests/parity/nemotron/reference-bf16.json`` (its
+parity set, read for accuracy, the default reading; requests with images,
+what the release refuses and questions without instructions left out).
 """
 
 import argparse
 import hashlib
 import json
+import math
 import statistics
 import subprocess
 import sys
@@ -56,6 +60,13 @@ SETS = {
     "baselabs-images": ["requests.json", "baselabs/image-requests.json"],
     # GLiDE reads text only: the parity set's image requests left out.
     "glide": ["requests.json", "marker/requests.json", "glide/requests.json"],
+    "nemotron": [
+        "requests.json",
+        "marker/requests.json",
+        "pplx/v1.2-requests.json",
+        "pplx/v1.3-requests.json",
+        "nemotron/requests.json",
+    ],
 }
 # GLiDE's request with explicit null instructions: the release renders it
 # otherwise than a missing value, as we do (so it is not compared).
@@ -182,13 +193,45 @@ def glide_reference(fixture: dict) -> dict:
     return reference
 
 
+def nemotron_reference(fixture: dict) -> dict:
+    """Nemotron's reference in the shape of Clef's: each question's option ids and
+    the softmax of the release's answer-code logits, read for accuracy; refused
+    requests and questions without instructions (asked by their id here) left out."""
+    from mlx_decision.models.nemotron.prompt import options
+    from mlx_decision.types import parse_request
+
+    cases = {case["id"]: case for case in cases_for("nemotron")}
+    reference = {}
+    for case_id, entry in fixture["results"].items():
+        if "refused" in entry:
+            continue
+        case = cases[case_id]
+        request = parse_request({"state": case["state"], "questions": case["questions"]})
+        questions = [
+            {
+                "id": question_id,
+                "option_ids": options(request.questions[question_id])[0],
+                "probabilities": softmax(logits),
+            }
+            for question_id, logits in entry["answers"]["accuracy"].items()
+            if case["questions"][question_id].get("instructions") not in (None, "")
+        ]
+        if questions:
+            reference[case_id] = {"questions": questions}
+    return reference
+
+
+def softmax(logits: list[float]) -> list[float]:
+    top = max(logits)
+    exps = [math.exp(x - top) for x in logits]
+    return [e / sum(exps) for e in exps]
+
+
 def baselabs_reference(fixture: dict, kind: str = "baselabs") -> dict:
     """Base Labs' reference (a release's bf16 fixture, any of them, text or
     images) in the shape of Clef's: each question's option ids and the softmax
     of the release's answer-code logits; what the release or the wire format
     refuses left out."""
-    import math
-
     from mlx_decision.errors import DecisionError
     from mlx_decision.models.baselabs.prompt import options
     from mlx_decision.types import parse_request
@@ -207,13 +250,11 @@ def baselabs_reference(fixture: dict, kind: str = "baselabs") -> dict:
         questions = []
         for question_id, result in entry["questions"].items():
             (logits,) = result["logits"].values()  # a --model fixture: one release
-            top = max(logits)
-            exps = [math.exp(x - top) for x in logits]
             questions.append(
                 {
                     "id": question_id,
                     "option_ids": options(request.questions[question_id])[0],
-                    "probabilities": [e / sum(exps) for e in exps],
+                    "probabilities": softmax(logits),
                 }
             )
         reference[case_id] = {"questions": questions}
@@ -288,7 +329,7 @@ def run_model(model: str, out: Path, kind: str = "clef") -> None:
         bodies = {c["id"]: with_data_urls(c) for c in cases}
     if kind == "clef":
         requests = {case_id: parse_request(body) for case_id, body in bodies.items()}
-    elif kind in ("d3", "glide", "baselabs", "baselabs-images"):
+    elif kind in ("d3", "glide", "baselabs", "baselabs-images", "nemotron"):
         # What the model refuses (over its limit), left out.
         check = parse_request if kind in ("d3", "glide") else loaded.check
         requests = {}
@@ -409,6 +450,8 @@ def main() -> None:
     kind = {"h2oai/h2o-lightning-4b": "h2o"}.get(repo_id, "d3" if "/d3" in repo_id else "clef")
     if repo_id.startswith("fastino/"):
         kind = "glide"
+    if fixture.get("meta", {}).get("release", {}).get("repo_id", "").startswith("nvidia/"):
+        kind = "nemotron"
     if "elephant" in fixture.get("meta", {}).get("releases", {}):
         kind = "baselabs"
         if "collect_mm" in fixture["meta"].get("scoring", ""):
@@ -419,6 +462,8 @@ def main() -> None:
         fixture = {"results": d3_reference(fixture)}
     elif kind == "glide":
         fixture = {"results": glide_reference(fixture)}
+    elif kind == "nemotron":
+        fixture = {"results": nemotron_reference(fixture)}
     elif kind in ("baselabs", "baselabs-images"):
         fixture = {"results": baselabs_reference(fixture, kind)}
     if (

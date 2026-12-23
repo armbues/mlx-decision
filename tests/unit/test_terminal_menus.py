@@ -110,8 +110,9 @@ def test_download_menu_goes_from_family_to_model_and_back(tmp_path, monkeypatch)
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     term = Terminal(["download", "--local-dir", str(tmp_path / "models")], tmp_path)
     screen = term.expect("Other...")
-    assert "d3             vLLM Semantic Router" in screen and "6 models, 1.2-52.2 GB" in screen
+    assert "d3             vLLM Semantic Router" in screen and "7 models, 1.2-52.2 GB" in screen
     assert "Base Labs      Baseten" in screen and "3 models, 5.5-54.7 GB" in screen
+    assert "Nemotron       NVIDIA" in screen and "1 model, 17.0 GB" in screen
     assert "d1 LFM3        Liquid AI" in screen and "LiquidAI/d1-2B, 3.9 GB" in screen
     term.send(DOWN * 2 + ENTER)  # d3
     screen = term.expect("Back")
@@ -120,7 +121,7 @@ def test_download_menu_goes_from_family_to_model_and_back(tmp_path, monkeypatch)
     assert term.text().count("Model family:") == 2
     term.send(ENTER)
     assert term.text().count("d3 model:") == 2
-    term.send(DOWN * 5 + ENTER)  # d3-edge
+    term.send(DOWN * 6 + ENTER)  # d3-edge
     assert term.wait() == 1
     assert "error: vllm-sr/d3-edge: " in term.text()
 

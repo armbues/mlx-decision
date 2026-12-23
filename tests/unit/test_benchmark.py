@@ -197,8 +197,11 @@ def test_default_lengths_fit_the_input_limit():
     assert default_lengths(1024) == (250, 1000)
     assert default_lengths(512) == (250, 450)
     assert default_lengths(128) == (100,)
+    # Near the limit, but no longer than 29,450: the time grows faster than the length.
+    assert default_lengths(32768) == (250, 1000, 4000, 15000, 29450)
+    assert default_lengths(40960) == (250, 1000, 4000, 15000, 29450)
+    assert default_lengths(131072, 126976) == (250, 1000, 4000, 15000, 29450)
     # States cut below the input limit: measured up to the cut.
-    assert default_lengths(40960) == (250, 1000, 4000, 15000, 36850)
     assert default_lengths(40960, 32000) == (250, 1000, 4000, 15000, 28800)
     assert default_lengths(None, 8192) == (250, 1000, 4000, 7350)
 

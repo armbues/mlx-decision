@@ -352,12 +352,17 @@ questions; for Clef, H2O-Lightning and d1 also each request again on a
 state it has kept. `--lengths` and `--question-counts` pick the grid
 (comma-separated; by default 250, 1,000, 4,000 and 15,000 tokens, those
 below the model's limit, and 1, 5 and 20 questions), `--repeats` the
-timed runs per row (5), and `--json` prints the results as JSON. As a rule of thumb, clef-flash reads about 1,700 tokens per
+timed runs per row (5), and `--json` prints the results as JSON. When
+those lengths stay below half of the model's limit, one near the limit is
+added, at most 29,450 tokens. Ask for longer ones with `--lengths`; the
+time grows faster than the length (H2O-Lightning v2.0 takes four minutes
+a question at 114,250 tokens on an M2 Ultra). As a rule of thumb, clef-flash reads about 1,700 tokens per
 second and Clef 27B (8-bit) about 380; pplx v1.1 (8-bit) about 420;
 d3-flash about 1,150 to 1,800 and d3-mini about 1,600 to 2,800, counting
 the state once per question;
 H2O-Lightning about 2,400 to 3,100 for one question, and more questions
-add little since they share the state; d1-2B about 4,700 to 8,200
+add little since they share the state (v1.2.3, read one-way); Nemotron
+about 840 up to 4,000 tokens and 280 at 29,450 (M2 Ultra); d1-2B about 4,700 to 8,200
 (a set of 16 questions shares the state); d1-3B about 4,400 to 5,200 for
 one question, likewise; laya about 25,000,
 laya-multilingual about 60,000 and Julia-1 about 100,000, counting the

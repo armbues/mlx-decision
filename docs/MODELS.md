@@ -24,8 +24,8 @@ memory it needs. The README has a short version of this table.
 | Base Labs' [elephant-1](https://huggingface.co/baselabs/elephant-1) | 9B | text, images | 16,384 tokens per question (up to 262,144) | 18 GB (8-bit: 11 GB) | 0.29 s | - | entailment and science questions, calibrated; a request's questions share one pass over the state |
 | Base Labs' [mammoth-1](https://huggingface.co/baselabs/mammoth-1) | 27B | text, images | 16,384 tokens per question (up to 262,144) | 8-bit: 33 GB | - | - | as elephant-1; checked only as an 8-bit copy |
 | Base Labs' [joey-1](https://huggingface.co/baselabs/joey-1) | 2B | text, images | 16,384 tokens per question (up to 262,144) | 5.0 GB (8-bit: 3.4 GB) | 0.07 s | - | small and fast, as elephant-1 in its reading; offensive tweets, weaker on answer type and sentiment |
-| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 32,768 tokens per question (up to 131,072) | 16 GB on short texts | - | - | up to 256 options; reads the state with each question or once for all of them; not on the benchmarks yet |
-| H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 131,072 tokens per question | 11 GB (8-bit: 9 GB; v1.4.2) | - | - | answer type, entailment, science questions, images, long states; calibrated, unsure answers read twice |
+| NVIDIA's [Nemotron 3.5 Decision](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16) | 8B | text | 32,768 tokens per question (up to 131,072) | 18 GB (read for throughput: 23 GB) | 0.44 s (M2 Ultra) | - | up to 256 options; reads the state with each question or once for all of them; not on the benchmarks yet |
+| H2O.ai's [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b) | 4B | text, images | 131,072 tokens per question | 9 GB up to 4,000 tokens, 23 GB at 114,250 | 0.61 s (M2 Ultra) | - | answer type, entailment, science questions, images, long states; calibrated, unsure answers read twice |
 | LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B) | 1.9B | text, images, many languages | 32,768 tokens per set of 16 questions (up to 128,000) | 5.3 GB | 0.04 s | 1.4x | small and fast, images; answers depend on which questions are asked together; commercial use limited by its licence |
 | LiquidAI's [d1-3B](https://huggingface.co/LiquidAI/d1-3B) | 3B | text, many languages | 32,768 tokens per question | 12 GB | 0.06 s | 1.1x | small and fast, many questions on one state; commercial use limited by its licence |
 | [laya](https://huggingface.co/convaiinnovations/laya) | 421M | English text | 512 tokens per question | 1.8 GB | 16 ms | 3.0x | topic classification of English text |
@@ -55,7 +55,8 @@ By your Mac's memory, among the models measured on the
   images: pplx flash the best of all on sentiment (SST-5 61.7%) and
   ahead of Jev on answer type (TREC 94.6%), H2O-Lightning ahead of it
   on entailment (62.3% against 60.6%) and science questions (95.6%
-  against 94.4%), with states up to 131,072 tokens. For many questions
+  against 94.4%), with states up to 131,072 tokens on a larger Mac (23 GB
+  at 114,250 tokens, 9 GB up to 4,000). For many questions
   about one state, d3.1-nano (2B) reads the state once and is the best
   of the 2B models on answer type, entailment and science questions;
   d1-3B is small and fast (0.06 s a question), and d1-2B smaller and
@@ -566,9 +567,13 @@ In both, a question never sees the others, so its answer does not depend
 on what else is asked. The two readings do answer differently: in the
 release's own answers they give another top answer for 35 of the 341
 questions of the test set (the median difference in probability is
-0.016, the largest 0.79). Keep accuracy for one or a few questions, or
-when a wrong answer costs more than the time; take throughput for many
-questions about one long state, after comparing the two on your own
+0.016, the largest 0.79). For one question keep accuracy: throughput is no
+faster there. With more questions throughput gains with the state's
+length: on an M2 Ultra five questions take 1.1 s instead of 2.4 s about
+250 tokens, 5.8 s instead of 24.6 s about 4,000 and 110 s instead of
+534 s about 29,450 ([Latency](BENCHMARKS.md#latency-benchmark)). So keep
+accuracy when a wrong answer costs more than the time, and take
+throughput for several questions about one long state, after comparing the two on your own
 examples ([`training eval --reading`](TRAINING.md#evaluating) scores
 either). NVIDIA's card says that accuracy can drop in throughput mode,
 depending on the task; the benchmark scores it lists are for the 4-bit
@@ -577,7 +582,9 @@ copy (NVFP4) read that way, so they do not describe the default here.
 The input limit applies per question, the state included: 32,768 tokens
 by default, up to 131,072 with `--max-input-tokens` (Python:
 `max_input_tokens`). Longer input is refused, naming the question, never
-cut.
+cut. Long states are slow in either reading: every layer attends over
+the whole input, so one question takes 4.9 s about 4,000 tokens, 30 s
+about 15,000 and 107 s about 29,450 (M2 Ultra).
 
 | Copy | Disk | The fit check needs |
 |---|---|---|
@@ -586,7 +593,9 @@ cut.
 | 4-bit | about 4.5 GB | about 5 GB: 16 GB Macs and up |
 
 The copies' sizes are calculated from the weights. In bf16 the model
-peaked at 16.1 GB on short messages; long inputs need more.
+peaked at 16.1 GB on short messages; with states up to 29,450 tokens at
+18.4 GB read for accuracy and 22.5 GB for throughput, which keeps the
+state's keys and values for all layers.
 [`convert`](CLI.md#quantizing-convert) and `download --bits` write the
 copies; the answer codes' rows of the LM head (all the readout uses of
 it) stay in float32 and the rest of the head is left out, 1.1 GB in
@@ -668,7 +677,11 @@ copies have v1.4.2's sizes; `convert` keeps the head's files.
 Its prompt, the letters it reads and the whole path above match the
 release's code (its shim, with transformers in place of vLLM) on small
 random models in its shape, every read of the test set within 0.000004.
-It has not yet been compared with that code on its released weights.
+In bf16 on an M2 Ultra the released weights answer within 0.043 of that
+code (mean 0.0015, 293 questions of 116 requests), with two changed top
+answers, both near ties. One question about a 4,000-token state takes
+2.3 s there, about 15,000 tokens 9.9 s, and about 114,250 tokens four
+minutes at a peak of 23 GB; each further question takes as long again.
 On the
 [accuracy benchmarks](BENCHMARKS.md#accuracy) v2.0 is ahead of v1.4.2 on
 answer type (TREC 93.6% against 89.0%), entailment (ANLI round 3 62.3%

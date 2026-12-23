@@ -804,10 +804,18 @@ def size_range(sizes: list[str]) -> str:
     return f"{low}-{high}"
 
 
+# The longest repo id the first ``download`` menu shows: a longer one would push
+# its size past the edge of the terminal, where the menu cuts the line.
+MENU_ID_LENGTH = 24
+
+
 def family_line(family) -> str:
-    """A family's entry in the first ``download`` menu (columns padded by the caller)."""
+    """A family's entry in the first ``download`` menu (columns padded by the caller):
+    its number of models, or its only model's repo id if that is short; the sizes."""
     models = family.known_models
-    count = f"{len(models)} models" if len(models) > 1 else models[0].repo_id
+    count = f"{len(models)} model{'s' if len(models) > 1 else ''}"
+    if len(models) == 1 and len(models[0].repo_id) <= MENU_ID_LENGTH:
+        count = models[0].repo_id
     return f"{count}, {size_range([model.size for model in models])}"
 
 
@@ -1847,8 +1855,8 @@ def benchmark(
         str | None,
         typer.Option(
             help="State lengths in tokens, comma-separated. Default: 250,1000,4000,15000, "
-            "those below the model's input limit or state cut (plus one near it when "
-            "they stay below half of it)."
+            "those below the model's input limit or state cut (plus one near it, at most "
+            "29450, when they stay below half of it)."
         ),
     ] = None,
     question_counts: Annotated[

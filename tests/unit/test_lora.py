@@ -60,10 +60,12 @@ OPTIONS = {
     "h2o-one-way": {"reading": "one-way"},
 }
 # Layouts whose serving continues each question from a prefix computed once
-# (Base Labs, Nemotron's throughput reading, H2O one-way): a training pass runs
-# the prompt whole (Base Labs and Nemotron: the prefix as its first block), the
-# same states up to float32 rounding.
+# (d3.1-nano, Base Labs, Nemotron's throughput reading, H2O one-way): a training
+# pass runs the prompt whole (all but H2O: the prefix as its first block), the
+# same states up to float32 rounding (d3.1-nano: exact on an M5 Pro's GPU, up to
+# 1.2e-7 apart on an M2 Ultra's).
 CONTINUED = {
+    "d3-prefix-bidir",
     "baselabs-elephant",
     "baselabs-mammoth",
     "baselabs-joey",
@@ -187,10 +189,11 @@ def zero_adapter_answers(model):
 
 def test_an_all_zero_adapter_answers_as_the_base_on_text(model):
     """Each pass alone answers exactly as served; all passes of all requests in
-    one right-padded batch within float32 rounding. Base Labs and H2O
-    one-way: serving computes the questions' shared prefix once and continues
-    from it, a training pass reads the prompt whole, so they agree within
-    rounding (on the CPU, where float32 matmuls do not differ by shape).
+    one right-padded batch within float32 rounding. d3.1-nano, Base Labs,
+    Nemotron read for throughput and H2O one-way: serving computes the
+    questions' shared prefix once and continues from it, a training pass
+    reads the prompt whole, so they agree within rounding (on the CPU, where
+    float32 matmuls do not differ by shape).
     Clef's head also agrees within rounding."""
     continued = model.layout in CONTINUED
     with on_cpu() if continued else nullcontext():
