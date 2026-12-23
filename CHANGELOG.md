@@ -121,6 +121,9 @@ All notable changes to this project are documented here. The format follows
   detected") and leave it on the old address.
 - Studio: a batch that had just ended or been cancelled could briefly
   still be reported as running.
+- `server` and `web` no longer count 2 GB for kept states in the memory an
+  H2O-Lightning model needs when it reads two-way (its default from v1.4),
+  where it keeps none.
 - `download` and loading `h2oai/h2o-lightning-4b` by repo id take v2.0.6
   (before: v1.4.2). Folders holding v1.4.2 or v1.2.3 load and answer as
   before.

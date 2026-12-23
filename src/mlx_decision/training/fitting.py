@@ -944,12 +944,19 @@ def prepare(
     load_options: dict | None = None,
 ) -> Prepared:
     """Read the data and find the base, as a fit's check stage does (no model
-    loads); ``validation`` and ``holdout`` as in ``fit``."""
+    loads); ``validation`` and ``holdout`` as in ``fit``. A base no fit takes
+    (H2O-Lightning v2.0) is refused."""
     load_options = dict(load_options or {})
     validation, holdout = report_data(data, validation, holdout)
     source = read_data(data)
     held = read_data(validation, "report") if validation is not None else None
     origin = _base(base)
+    if origin.family.name == "h2o":
+        from ..models.h2o import cygnet
+        from ..models.h2o.model import V2_NOT_FITTED
+
+        if cygnet.is_cygnet(origin.path):
+            raise ValueError(V2_NOT_FITTED)
     check_options(origin.family, load_options)
     if origin.fitted is not None and load_options.get("reading") is None:
         # A fit is replaced in the reading it was made in, unless another is asked for.
@@ -1097,12 +1104,6 @@ def fit(
             f"{output} holds the weights this fit starts from ({origin.path}); "
             "write the fitted model to another folder"
         )
-    if origin.family.name == "h2o":
-        from ..models.h2o import cygnet
-        from ..models.h2o.model import V2_NOT_FITTED
-
-        if cygnet.is_cygnet(origin.path):
-            raise ValueError(V2_NOT_FITTED)
     kinds = check_calibration(calibration, plan.resolve(origin.family.name, method))
     if head_only and "finetune" not in kinds:
         raise ValueError("head_only applies to finetune")

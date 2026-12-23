@@ -632,8 +632,8 @@ instructions or the options, so a state cannot end the user's turn or
 add an image, as in the release since v2.0.3. Then, as in the release:
 
 - Each answer is scaled by a temperature for its type (choices by their
-  number of options, yes/no, scores, image questions by their number of
-  images).
+  number of options, yes/no, scores; with images, every question by its
+  number of options).
 - **Re-reads.** A choice or yes/no answer whose top is under 0.90 is
   read a second time with the input given twice, and the two reads are
   averaged, but only when the whole request is at most 2,000 tokens.

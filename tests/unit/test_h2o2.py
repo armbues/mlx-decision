@@ -324,12 +324,16 @@ def test_a_converted_copy_keeps_the_head(folder, model, tmp_path):
 
 def test_training_refuses_v2(folder, tmp_path):
     from mlx_decision.training import fit
+    from mlx_decision.training.fitting import prepare
 
     data = tmp_path / "data.jsonl"
     line = {"state": "x", "questions": {"q": {"type": "noul"}}, "labels": {"q": True}}
     data.write_text("\n".join(json.dumps(line) for _ in range(10)) + "\n")
     with pytest.raises(ValueError, match="calibration head was fitted on the base"):
         fit(folder, data, output=tmp_path / "fit")
+    # The check before a fit, which the Studio's form and the menus show.
+    with pytest.raises(ValueError, match="calibration head was fitted on the base"):
+        prepare(folder, data)
 
 
 def test_the_idk_flag(folder):
@@ -356,3 +360,18 @@ def test_in_a_pool_only_v2_takes_the_idk_rule(folder, tmp_path):
     }
     with pytest.raises(ValueError, match="do not take idk_below"):
         discover([v1], {"idk_below": 0.8})
+
+
+def test_a_pool_counts_kept_prefixes_only_where_they_are_kept(folder, tmp_path):
+    from mlx_decision.pool import discover, prefix_cache_bytes
+
+    v1 = write_h2o(tmp_path / "v1.4", two_way=True)
+    v123 = write_h2o(tmp_path / "v1.2.3")
+
+    def kept(path, **options):
+        return prefix_cache_bytes(discover([path], options)[0])
+
+    assert kept(v123) == kept(v1, reading="one-way") == 2 * 10**9
+    assert kept(v1, reading="one-way", prefix_cache_gb=0.5) == 5 * 10**8
+    assert kept(v1) == kept(v1, prefix_cache_gb=4) == 0
+    assert kept(folder) == kept(folder, reading="one-way") == 0

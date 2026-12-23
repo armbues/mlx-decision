@@ -33,6 +33,7 @@ from .registry import (
     detect_family,
     families,
     loader_parameters,
+    static_capabilities,
 )
 
 logger = logging.getLogger(__name__)
@@ -213,12 +214,25 @@ def _scan(
 
 
 def prefix_cache_bytes(spec: ModelSpec) -> int:
-    """The memory a model may keep for prefixes: its option, else its loader's default."""
+    """The memory a model may keep for prefixes: its option, else its loader's
+    default; 0 for one that keeps none as it is loaded."""
     size = spec.options.get("prefix_cache_gb")
     if size is None:
         parameter = (loader_parameters(spec.family) or {}).get("prefix_cache_gb")
         size = parameter.default if parameter is not None else 0
+    if size and not _keeps_prefixes(spec):
+        size = 0
     return round((size or 0) * 1e9)
+
+
+def _keeps_prefixes(spec: ModelSpec) -> bool:
+    """Whether a model whose loader takes ``prefix_cache_gb`` keeps prefixes:
+    H2O-Lightning only when it reads one-way, v2.0 never."""
+    if spec.family.name != "h2o":
+        return True
+    if _takes_idk(spec.path):  # v2.0
+        return False
+    return static_capabilities(spec.path, **spec.options).reading == "one-way"
 
 
 def _load(spec: ModelSpec) -> DecisionModel:
