@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 [docs/STABILITY.md](docs/STABILITY.md) calls stable does not break before
 2.0 (before 1.0, minor versions could change the interface).
 
-## [1.5.0] - 2026-12-23
+## [1.5.1] - 2026-12-25
+
+1.5.0 was a trial upload to TestPyPI only; this is the release after 1.4.0.
 
 ### Added
 
@@ -123,6 +125,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A fresh install works again: `tokenizers` is kept below 1.0, which
+  removed calls the package uses. Since its release on 2026-12-15 a new
+  install of any earlier version could not load a model;
+  `pip install "tokenizers<1"` repairs one.
 - Fitting a fitted H2O-Lightning model again keeps the reading it was
   made in, unless another is asked for. Before, the new fit went back to
   the model's default reading.
